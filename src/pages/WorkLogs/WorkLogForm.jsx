@@ -20,6 +20,7 @@ import { useWorkLogData } from '../../hooks/useWorkLogData';
 import BasicInfoSection from '../../components/WorkLog/BasicInfoSection';
 import FertilizerSection from '../../components/WorkLog/FertilizerSection';
 import SeedSection from '../../components/WorkLog/SeedSection';
+import VoiceFillPanel from '../../components/WorkLog/VoiceFillPanel';
 import PesticideSection from '../../components/WorkLog/PesticideSection';
 
 const WorkLogForm = () => {
@@ -482,6 +483,13 @@ const WorkLogForm = () => {
         templates={templates}
         onSaveCurrent={handleSaveTemplate}
         onDelete={handleDeleteTemplate}
+      />
+
+      {/* 話した内容をAIで各項目に振り分けて入力 */}
+      <VoiceFillPanel
+        formData={formData}
+        setFormData={setFormData}
+        candidates={{ fields, users, seeds, fertilizers, pesticides }}
       />
 
       <form onSubmit={handleSubmit} className="mobile-form-section bg-white shadow-md rounded px-8 pt-6 pb-8 mb-4">

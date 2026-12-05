@@ -20,7 +20,7 @@ export const firebaseConfig = {
 };
 
 // Firebase初期化
-const app = initializeApp(firebaseConfig);
+export const app = initializeApp(firebaseConfig);
 
 // Firestore初期化と設定（QUIC protocol error対策）
 // persistentLocalCache: オフライン永続化。圏外の圃場でも記録でき、
