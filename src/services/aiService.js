@@ -19,6 +19,8 @@ import {
 // モデル名は環境変数で差し替え可能（モデルの提供終了に備える）
 const MODEL_NAME = process.env.REACT_APP_GEMINI_MODEL || 'gemini-3.5-flash';
 const API_KEY = process.env.REACT_APP_GEMINI_API_KEY;
+// 返事がないまま待ち続けないよう、一定時間で打ち切る
+const TIMEOUT_MS = 30000;
 
 const str = (description) => ({ type: 'string', description });
 const num = (description) => ({ type: 'number', description });
@@ -62,17 +64,28 @@ const generationConfig = {
 
 // 1. AI Studio の API キーで直接呼ぶ
 const generateWithApiKey = async (prompt) => {
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL_NAME)}:generateContent`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': API_KEY },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig
-      })
-    }
-  );
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL_NAME)}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': API_KEY },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig
+        }),
+        signal: controller.signal
+      }
+    );
+  } catch (err) {
+    if (err?.name === 'AbortError') throw new Error('timeout');
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const e = new Error(`${res.status} ${data?.error?.status || ''} ${data?.error?.message || ''}`);
@@ -89,7 +102,7 @@ let firebaseModel = null;
 const generateWithFirebase = async (prompt) => {
   if (!firebaseModel) {
     const ai = getAI(app, { backend: new GoogleAIBackend() });
-    firebaseModel = getGenerativeModel(ai, { model: MODEL_NAME, generationConfig });
+    firebaseModel = getGenerativeModel(ai, { model: MODEL_NAME, generationConfig }, { timeout: TIMEOUT_MS });
   }
   const result = await firebaseModel.generateContent(prompt);
   return result.response.text();
@@ -101,6 +114,8 @@ const generateWithFirebase = async (prompt) => {
  */
 export const parseWorkLogFromSpeech = async (transcript, candidates) => {
   const prompt = buildWorkLogPrompt(transcript, candidates);
+  // どちらの経路で呼んだか（キーの値は出さない）
+  console.info(`[音声入力] ${API_KEY ? 'APIキーで直接' : 'Firebase AI Logic'} / モデル: ${MODEL_NAME}`);
   const text = API_KEY ? await generateWithApiKey(prompt) : await generateWithFirebase(prompt);
   return JSON.parse(text);
 };
@@ -110,6 +125,9 @@ export const describeAiError = (err) => {
   const message = String(err?.message || '');
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return '通信できないため解析できません。電波のある場所で試してください';
+  }
+  if (/timeout|timed out|DEADLINE/i.test(message)) {
+    return 'AIの返事が時間内に来ませんでした。もう一度試してください';
   }
   if (/quota|429|RESOURCE_EXHAUSTED|rate/i.test(message)) {
     return 'AIの無料利用枠の上限に達しました。しばらく待ってから試してください';
