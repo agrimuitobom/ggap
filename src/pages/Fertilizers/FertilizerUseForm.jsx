@@ -3,10 +3,18 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { addDoc, updateDoc, doc, getDoc, collection, query, getDocs, serverTimestamp, where } from 'firebase/firestore';
 import { db } from '../../services/firebase';
+import VoiceFillPanel from '../../components/WorkLog/VoiceFillPanel';
+import { applyVoiceResultTo } from '../../utils/voiceWorkLog';
 import { useOrganization } from '../../contexts/OrganizationContext';
 import { getLastFertilizerUse } from '../../services/lastUseService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+
+// 音声入力（AI解析）の結果を、このフォームの項目へ対応づける
+const VOICE_KEY_MAP = {
+  date: 'date', fieldId: 'fieldId', fertilizerId: 'fertilizerId', fertilizerAmount: 'amount',
+  fertilizerUnit: 'unit', fertilizerMethod: 'method', details: 'notes'
+};
 
 const FertilizerUseForm = () => {
   const { id } = useParams();
@@ -226,6 +234,23 @@ const FertilizerUseForm = () => {
         </div>
       )}
       
+      {/* 話した内容をAIで各項目に振り分けて入力 */}
+      <VoiceFillPanel
+        screen="施肥記録"
+        example="「今日ハウスAに化成肥料を20kg全面散布した」"
+        candidates={{ fields, fertilizers }}
+        onApply={(result) => {
+          const candidates = { fields, fertilizers };
+          const { next, filled } = applyVoiceResultTo(formData, result, candidates, VOICE_KEY_MAP);
+          setFormData(prev => applyVoiceResultTo(prev, result, candidates, VOICE_KEY_MAP).next);
+          // 肥料が新しく決まったら、手で選んだときと同じく前回の使用内容で空欄を補う
+          if (next.fertilizerId && next.fertilizerId !== formData.fertilizerId && !isEditMode) {
+            autoFillFromLastUse(next.fertilizerId);
+          }
+          return filled;
+        }}
+      />
+
       <form onSubmit={handleSubmit} className="mobile-form-section">
         <div className="mobile-form-field">
           <label className="mobile-form-label" htmlFor="date">

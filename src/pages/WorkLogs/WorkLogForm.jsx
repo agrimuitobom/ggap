@@ -21,6 +21,7 @@ import BasicInfoSection from '../../components/WorkLog/BasicInfoSection';
 import FertilizerSection from '../../components/WorkLog/FertilizerSection';
 import SeedSection from '../../components/WorkLog/SeedSection';
 import VoiceFillPanel from '../../components/WorkLog/VoiceFillPanel';
+import { applyVoiceResult } from '../../utils/voiceWorkLog';
 import PesticideSection from '../../components/WorkLog/PesticideSection';
 
 const WorkLogForm = () => {
@@ -487,9 +488,13 @@ const WorkLogForm = () => {
 
       {/* 話した内容をAIで各項目に振り分けて入力 */}
       <VoiceFillPanel
-        formData={formData}
-        setFormData={setFormData}
+        screen="作業日誌"
         candidates={{ fields, users, seeds, fertilizers, pesticides }}
+        onApply={(result) => {
+          const candidates = { fields, users, seeds, fertilizers, pesticides };
+          setFormData(prev => applyVoiceResult(prev, result, candidates).next);
+          return applyVoiceResult(formData, result, candidates).filled;
+        }}
       />
 
       <form onSubmit={handleSubmit} className="mobile-form-section bg-white shadow-md rounded px-8 pt-6 pb-8 mb-4">

@@ -15,6 +15,8 @@ import { useWorkLogData } from '../../hooks/useWorkLogData';
 import { loadWorkLogDefaults, saveWorkLogDefaults } from '../../utils/workLogDefaults';
 import { checkPreHarvestInterval } from '../../services/phiService';
 import PhiWarningBanner from '../../components/Phi/PhiWarningBanner';
+import VoiceFillPanel from '../../components/WorkLog/VoiceFillPanel';
+import { applyVoiceResultTo } from '../../utils/voiceWorkLog';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
 
@@ -36,6 +38,11 @@ const HOUR_PRESETS = ['0.5', '1', '2', '4', '8'];
 const NEEDS_DETAILS = ['施肥', '防除', '播種'];
 
 const MAX_PHOTOS = 3;
+
+// 音声入力（AI解析）で反映する項目
+const VOICE_KEY_MAP = {
+  date: 'date', fieldId: 'fieldId', workType: 'workType', workHours: 'workHours', workers: 'workers'
+};
 
 const toDateString = (date) => {
   const d = new Date(date);
@@ -118,6 +125,28 @@ const QuickWorkLogForm = () => {
     return () => { isCancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workType, selectedFieldIds, dateOption, customDate, currentOrganization]);
+
+  // 音声入力（AI解析）の結果を各項目に反映する
+  const handleVoiceResult = (result) => {
+    const current = {
+      date: toDateString(selectedDate),
+      fieldId: selectedFieldIds[0] || '',
+      workType,
+      workHours,
+      workers
+    };
+    const { next, filled } = applyVoiceResultTo(current, result, { fields, users }, VOICE_KEY_MAP);
+    if (next.date !== current.date) {
+      const chip = dateChips.find(c => toDateString(c.date) === next.date);
+      setDateOption(chip ? chip.key : 'custom');
+      if (!chip) setCustomDate(next.date);
+    }
+    if (next.fieldId && next.fieldId !== current.fieldId) setSelectedFieldIds([next.fieldId]);
+    setWorkType(next.workType);
+    setWorkHours(next.workHours);
+    setWorkers(next.workers);
+    return filled;
+  };
 
   const toggleField = (id) => {
     setSelectedFieldIds((prev) =>
@@ -281,6 +310,14 @@ const QuickWorkLogForm = () => {
       <p className="text-sm text-gray-500 mb-4">
         作業を最短3タップで記録。詳細はあとから追記できます。
       </p>
+
+      {/* 話した内容をAIで各項目に振り分けて入力 */}
+      <VoiceFillPanel
+        screen="作業クイック記録"
+        example="「今日ハウスAで1時間草取りした」「昨日2時間水やりした」"
+        candidates={{ fields, users }}
+        onApply={handleVoiceResult}
+      />
 
       {/* 連続記録: 直前の保存内容 */}
       {lastSaved && (

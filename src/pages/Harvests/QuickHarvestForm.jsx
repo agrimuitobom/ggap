@@ -12,6 +12,8 @@ import { useOrganization } from '../../contexts/OrganizationContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { checkPreHarvestInterval } from '../../services/phiService';
 import PhiWarningBanner from '../../components/Phi/PhiWarningBanner';
+import VoiceFillPanel from '../../components/WorkLog/VoiceFillPanel';
+import { applyVoiceResultTo } from '../../utils/voiceWorkLog';
 import VoiceInput from '../../components/common/VoiceInput';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
@@ -19,6 +21,12 @@ import toast from 'react-hot-toast';
 const QUANTITY_PRESETS = ['1', '3', '5', '10', '20'];
 const UNITS = ['kg', 'g', '個', '箱', '袋', 'ケース'];
 const QUALITIES = ['優', '良', '可'];
+
+// 音声入力（AI解析）で反映する項目
+const VOICE_KEY_MAP = {
+  date: 'date', fieldId: 'fieldId', cropName: 'cropName', harvestAmount: 'harvestAmount',
+  harvestUnit: 'harvestUnit', quality: 'quality', details: 'notes'
+};
 
 const toDateString = (date) => {
   const d = new Date(date);
@@ -108,6 +116,29 @@ const QuickHarvestForm = () => {
     }
   };
 
+  // 音声入力（AI解析）の結果を各項目に反映する
+  const handleVoiceResult = (result) => {
+    const current = {
+      date: toDateString(selectedDate), fieldId, cropName,
+      harvestAmount: quantity, harvestUnit: unit, quality, notes
+    };
+    const { next, filled } = applyVoiceResultTo(current, result, { fields }, VOICE_KEY_MAP);
+    if (next.date !== current.date) {
+      const chip = dateChips.find(c => toDateString(c.date) === next.date);
+      setDateOption(chip ? chip.key : 'custom');
+      if (!chip) setCustomDate(next.date);
+    }
+    setFieldId(next.fieldId);
+    // 作物名が話に出なければ、圃場の作付作物を使う（圃場をタップしたときと同じ）
+    const field = fields.find(f => f.id === next.fieldId);
+    setCropName(next.cropName || field?.currentCrop || '');
+    setQuantity(next.harvestAmount);
+    setUnit(next.harvestUnit);
+    setQuality(next.quality);
+    setNotes(next.notes);
+    return filled;
+  };
+
   const canSave = fieldId && cropName && quantity && !saving;
 
   const resetForNext = () => {
@@ -188,6 +219,14 @@ const QuickHarvestForm = () => {
         </button>
       </div>
       <p className="text-sm text-gray-500 mb-4">圃場・数量を選ぶだけで収穫を記録できます。</p>
+
+      {/* 話した内容をAIで各項目に振り分けて入力 */}
+      <VoiceFillPanel
+        screen="収穫記録"
+        example="「今日ハウスAでレタスを30kg収穫した、品質は良」"
+        candidates={{ fields }}
+        onApply={handleVoiceResult}
+      />
 
       {savedCount > 0 && (
         <div className="bg-green-50 border-2 border-green-300 rounded-lg p-3 mb-4 flex items-center justify-between">

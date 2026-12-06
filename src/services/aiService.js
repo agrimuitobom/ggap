@@ -13,7 +13,7 @@ import { getAI, getGenerativeModel, GoogleAIBackend } from 'firebase/ai';
 import { app } from './firebase';
 import {
   WORK_TYPES, SEED_UNITS, SEED_METHODS, FERTILIZER_UNITS, FERTILIZER_METHODS,
-  PESTICIDE_UNITS, PESTICIDE_METHODS, WEATHERS, buildWorkLogPrompt
+  PESTICIDE_UNITS, PESTICIDE_METHODS, WEATHERS, HARVEST_UNITS, QUALITIES, buildWorkLogPrompt
 } from '../utils/voiceWorkLog';
 
 // モデル名は環境変数で差し替え可能（モデルの提供終了に備える）
@@ -52,6 +52,9 @@ const workLogJsonSchema = {
     pesticideUnit: oneOf(PESTICIDE_UNITS, '散布量の単位'),
     pesticideMethod: oneOf(PESTICIDE_METHODS, '散布方法'),
     weather: oneOf(WEATHERS, '天候'),
+    cropName: str('収穫した作物名'),
+    harvestUnit: oneOf(HARVEST_UNITS, '収穫量の単位'),
+    quality: oneOf(QUALITIES, '収穫物の品質'),
     details: str('他の項目に入らなかった補足')
   }
 };
@@ -110,10 +113,11 @@ const generateWithFirebase = async (prompt) => {
 
 /**
  * 話した内容を解析し、作業日誌の項目（ID は候補のもの）を返す。
+ * screen には入力先の画面名（例: 播種・定植記録）を渡すと解釈の手がかりになる。
  * 返り値は未検証なので、applyVoiceResult で検証してから使うこと。
  */
-export const parseWorkLogFromSpeech = async (transcript, candidates) => {
-  const prompt = buildWorkLogPrompt(transcript, candidates);
+export const parseWorkLogFromSpeech = async (transcript, candidates, screen = '') => {
+  const prompt = buildWorkLogPrompt(transcript, candidates, new Date(), screen);
   // どちらの経路で呼んだか（キーの値は出さない）
   console.info(`[音声入力] ${API_KEY ? 'APIキーで直接' : 'Firebase AI Logic'} / モデル: ${MODEL_NAME}`);
   const text = API_KEY ? await generateWithApiKey(prompt) : await generateWithFirebase(prompt);
