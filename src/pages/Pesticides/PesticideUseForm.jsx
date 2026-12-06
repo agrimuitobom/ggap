@@ -3,11 +3,20 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { addDoc, updateDoc, doc, getDoc, collection, query, where, getDocs, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../services/firebase';
+import VoiceFillPanel from '../../components/WorkLog/VoiceFillPanel';
+import { applyVoiceResultTo } from '../../utils/voiceWorkLog';
 import { useOrganization } from '../../contexts/OrganizationContext';
 import { getCurrentPosition, fetchWeatherForDate } from '../../services/weatherService';
 import { getLastPesticideUse } from '../../services/lastUseService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+
+// 音声入力（AI解析）の結果を、このフォームの項目へ対応づける
+const VOICE_KEY_MAP = {
+  date: 'date', fieldId: 'fieldId', pesticideId: 'pesticideId', targetPest: 'targetPest',
+  dilutionRate: 'dilutionRate', pesticideAmount: 'amount', pesticideUnit: 'unit',
+  pesticideMethod: 'method', weather: 'weather', details: 'notes'
+};
 
 const PesticideUseForm = () => {
   const { id } = useParams();
@@ -301,6 +310,23 @@ const PesticideUseForm = () => {
         </div>
       )}
       
+      {/* 話した内容をAIで各項目に振り分けて入力 */}
+      <VoiceFillPanel
+        screen="農薬使用記録"
+        example="「今日ハウスAでアブラムシにモスピランを2000倍で100L散布した」"
+        candidates={{ fields, pesticides }}
+        onApply={(result) => {
+          const candidates = { fields, pesticides };
+          const { next, filled } = applyVoiceResultTo(formData, result, candidates, VOICE_KEY_MAP);
+          setFormData(prev => applyVoiceResultTo(prev, result, candidates, VOICE_KEY_MAP).next);
+          // 農薬が新しく決まったら、手で選んだときと同じく前回の使用内容で空欄を補う
+          if (next.pesticideId && next.pesticideId !== formData.pesticideId && !isEditMode) {
+            autoFillFromLastUse(next.pesticideId);
+          }
+          return filled;
+        }}
+      />
+
       <form onSubmit={handleSubmit} className="bg-white shadow-md rounded px-8 pt-6 pb-8 mb-4">
         <div className="mb-4">
           <label className="block text-gray-700 text-sm font-bold mb-2" htmlFor="date">

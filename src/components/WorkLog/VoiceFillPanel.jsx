@@ -1,17 +1,22 @@
 // src/components/WorkLog/VoiceFillPanel.jsx
-// 「音声でまとめて入力」パネル。
+// 「音声でまとめて入力」パネル。作業日誌・播種・施肥・防除・収穫などの入力画面で共通に使う。
 // 話した内容（例:「今日グリーンバターの種を300粒まいた」）を文字にし、
-// AI（Gemini）で作業日・作業内容・種子・数量などに振り分けてフォームに反映する。
+// AI（Gemini）で作業日・作業内容・種子・数量などに振り分け、onApply で各画面のフォームに反映する。
 // 保存はしない。反映後に利用者が内容を確認して「登録する」を押す。
 // 音声認識に対応していないブラウザでも、文字で入力して同じように解析できる。
 import React, { useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { getRecognition } from '../common/VoiceInput';
 import { parseWorkLogFromSpeech, describeAiError } from '../../services/aiService';
-import { applyVoiceResult } from '../../utils/voiceWorkLog';
 import { uiLogger } from '../../utils/logger';
 
-const VoiceFillPanel = ({ formData, setFormData, candidates }) => {
+/**
+ * @param {object} candidates 候補（fields, users, seeds, fertilizers, pesticides のうち画面にあるもの）
+ * @param {string} screen 画面名（AIへの手がかり）
+ * @param {string} example 話し方の例
+ * @param {(result: object) => string[]} onApply AIの返答をフォームに反映し、反映した項目名を返す
+ */
+const VoiceFillPanel = ({ candidates, screen = '', example, onApply }) => {
   const [transcript, setTranscript] = useState('');
   const [listening, setListening] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
@@ -30,9 +35,8 @@ const VoiceFillPanel = ({ formData, setFormData, candidates }) => {
     setAnalyzing(true);
     setFilled(null);
     try {
-      const result = await parseWorkLogFromSpeech(input, candidates);
-      const { next, filled: filledLabels } = applyVoiceResult(formData, result, candidates);
-      setFormData(next);
+      const result = await parseWorkLogFromSpeech(input, candidates, screen);
+      const filledLabels = onApply(result) || [];
       setFilled(filledLabels);
       if (filledLabels.length > 0) {
         toast.success('入力しました。内容を確認してください');
@@ -84,7 +88,7 @@ const VoiceFillPanel = ({ formData, setFormData, candidates }) => {
     <div className="mb-4 rounded-lg border border-green-300 bg-green-50 p-4">
       <p className="font-bold text-green-800 mb-1">🎤 話してまとめて入力</p>
       <p className="text-xs text-gray-600 mb-3">
-        例:「今日グリーンバターの種を300粒まいた」「昨日ハウスAで1時間草取りした」
+        例: {example || '「今日グリーンバターの種を300粒まいた」「昨日ハウスAで1時間草取りした」'}
       </p>
 
       <div className="flex gap-2 mb-2">
@@ -124,7 +128,7 @@ const VoiceFillPanel = ({ formData, setFormData, candidates }) => {
       {filled && filled.length > 0 && (
         <p className="text-sm text-green-800 mt-2">
           ✅ 入力した項目: {filled.join('、')}<br />
-          <span className="text-xs text-gray-600">下のフォームで内容を確認・修正してから登録してください。</span>
+          <span className="text-xs text-gray-600">下の内容を確認・修正してから保存してください。</span>
         </p>
       )}
     </div>

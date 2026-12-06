@@ -1,4 +1,4 @@
-import { applyVoiceResult, buildWorkLogPrompt } from './voiceWorkLog';
+import { applyVoiceResult, applyVoiceResultTo, buildWorkLogPrompt } from './voiceWorkLog';
 
 const lists = {
   fields: [{ id: 'f1', name: 'ハウスA' }],
@@ -49,6 +49,33 @@ describe('applyVoiceResult', () => {
   });
 });
 
+describe('applyVoiceResultTo', () => {
+  it('播種・定植記録のフォーム項目（amount/unit/notes）に対応づけ、フォームにない項目は無視する', () => {
+    const prev = { date: '2026-12-01', seedId: '', fieldId: '', amount: '', unit: '粒', method: '', notes: '' };
+    const { next, filled } = applyVoiceResultTo(prev, {
+      date: '2026-12-05', workType: '播種', seedId: 's1', seedAmount: 300, seedUnit: '粒', workHours: 1, details: '発芽待ち'
+    }, lists, {
+      date: 'date', fieldId: 'fieldId', seedId: 'seedId', seedAmount: 'amount',
+      seedUnit: 'unit', seedMethod: 'method', details: 'notes'
+    });
+    expect(next).toEqual({
+      date: '2026-12-05', seedId: 's1', fieldId: '', amount: '300', unit: '粒', method: '', notes: '発芽待ち'
+    });
+    expect(filled).toEqual(['作業日', '種子・苗', '種子の使用量', '種子の単位', '備考']);
+  });
+
+  it('収穫の作物名・単位・品質を反映する', () => {
+    const prev = { date: '2026-12-05', fieldId: '', cropName: '', harvestAmount: '', harvestUnit: 'kg', quality: '良', notes: '' };
+    const { next } = applyVoiceResultTo(prev, {
+      fieldId: 'f1', cropName: 'レタス', harvestAmount: 30, harvestUnit: '箱', quality: '優'
+    }, lists, {
+      date: 'date', fieldId: 'fieldId', cropName: 'cropName', harvestAmount: 'harvestAmount',
+      harvestUnit: 'harvestUnit', quality: 'quality', details: 'notes'
+    });
+    expect(next).toMatchObject({ fieldId: 'f1', cropName: 'レタス', harvestAmount: '30', harvestUnit: '箱', quality: '優' });
+  });
+});
+
 describe('buildWorkLogPrompt', () => {
   it('今日の日付と候補の id・名前を含める', () => {
     const prompt = buildWorkLogPrompt('今日グリーンバターを300粒まいた', lists, new Date(2026, 11, 5));
@@ -56,5 +83,11 @@ describe('buildWorkLogPrompt', () => {
     expect(prompt).toContain('id=s1 : レタス / グリーンバター');
     expect(prompt).toContain('農薬: （登録なし）');
     expect(prompt).toContain('「今日グリーンバターを300粒まいた」');
+    expect(prompt).not.toContain('入力先の画面');
+  });
+
+  it('画面名を渡すと手がかりとして含める', () => {
+    const prompt = buildWorkLogPrompt('x', lists, new Date(2026, 11, 5), '播種・定植記録');
+    expect(prompt).toContain('入力先の画面は「播種・定植記録」です');
   });
 });

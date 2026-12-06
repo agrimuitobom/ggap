@@ -3,8 +3,16 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { addDoc, updateDoc, doc, getDoc, collection, query, where, getDocs, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../services/firebase';
+import VoiceFillPanel from '../../components/WorkLog/VoiceFillPanel';
+import { applyVoiceResultTo } from '../../utils/voiceWorkLog';
 import { useOrganization } from '../../contexts/OrganizationContext';
 import { uiLogger } from '../../utils/logger';
+
+// 音声入力（AI解析）の結果を、このフォームの項目へ対応づける
+const VOICE_KEY_MAP = {
+  date: 'date', fieldId: 'fieldId', seedId: 'seedId', seedAmount: 'amount',
+  seedUnit: 'unit', seedMethod: 'method', details: 'notes'
+};
 
 const SeedUseForm = () => {
   const { id } = useParams();
@@ -197,6 +205,19 @@ const SeedUseForm = () => {
         </div>
       )}
       
+      {/* 話した内容をAIで各項目に振り分けて入力 */}
+      <VoiceFillPanel
+        screen="播種・定植記録"
+        example="「今日グリーンバターの種を300粒まいた」「ハウスAにレタスの苗を200本定植した」"
+        candidates={{ fields, seeds }}
+        onApply={(result) => {
+          const candidates = { fields, seeds };
+          const { filled } = applyVoiceResultTo(formData, result, candidates, VOICE_KEY_MAP);
+          setFormData(prev => applyVoiceResultTo(prev, result, candidates, VOICE_KEY_MAP).next);
+          return filled;
+        }}
+      />
+
       <form onSubmit={handleSubmit} className="bg-white shadow-md rounded px-8 pt-6 pb-8 mb-4">
         <div className="mb-4">
           <label className="block text-gray-700 text-sm font-bold mb-2" htmlFor="date">
