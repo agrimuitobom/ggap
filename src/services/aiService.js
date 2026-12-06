@@ -1,9 +1,15 @@
 // src/services/aiService.js
-// Firebase AI Logic（Gemini Developer API）で、話した作業内容を作業日誌の項目に振り分ける。
-// Cloud Functions を使わず、無料の Spark プランのまま利用できる。
-// API キーはアプリに埋め込まず Firebase 側で管理される。
-// 使う前に Firebase コンソールで「AI Logic」を有効にし、Gemini Developer API を選ぶ必要がある。
-import { getAI, getGenerativeModel, GoogleAIBackend, Schema } from 'firebase/ai';
+// 話した作業内容を Gemini で解析し、作業日誌の項目に振り分ける。
+//
+// 呼び出し方は2通り:
+// 1. REACT_APP_GEMINI_API_KEY がある場合: Google AI Studio の API キーで Gemini API を直接呼ぶ。
+//    請求先（課金）をつないでいない別の Google Cloud プロジェクトでキーを作れば、
+//    Gemini API の無料枠の範囲で使える（上限を超えると止まるだけで請求は発生しない）。
+//    キーはアプリの中に含まれて見えてしまうため、必ず課金なしのプロジェクトのキーを使い、
+//    Google Cloud コンソールで「ウェブサイトの制限」と「Generative Language API のみ」に絞ること。
+// 2. キーがない場合: Firebase AI Logic（このプロジェクトの Gemini Developer API）を使う。
+//    プロジェクトが Blaze プランだと有料扱いになる。
+import { getAI, getGenerativeModel, GoogleAIBackend } from 'firebase/ai';
 import { app } from './firebase';
 import {
   WORK_TYPES, SEED_UNITS, SEED_METHODS, FERTILIZER_UNITS, FERTILIZER_METHODS,
@@ -12,17 +18,20 @@ import {
 
 // モデル名は環境変数で差し替え可能（モデルの提供終了に備える）
 const MODEL_NAME = process.env.REACT_APP_GEMINI_MODEL || 'gemini-3.5-flash';
+const API_KEY = process.env.REACT_APP_GEMINI_API_KEY;
 
-const str = (description) => Schema.string({ description });
-const num = (description) => Schema.number({ description });
-const oneOf = (values, description) => Schema.enumString({ enum: values, description });
+const str = (description) => ({ type: 'string', description });
+const num = (description) => ({ type: 'number', description });
+const oneOf = (values, description) => ({ type: 'string', enum: values, description });
 
-const workLogSchema = Schema.object({
+// 返答の形（JSON Schema）。すべて任意項目で、話に出てこなければ省略させる。
+const workLogJsonSchema = {
+  type: 'object',
   properties: {
     date: str('作業日 YYYY-MM-DD'),
     fieldId: str('圃場の id'),
     workType: oneOf(WORK_TYPES, '作業内容'),
-    workerIds: Schema.array({ items: Schema.string(), description: '担当者の id の配列' }),
+    workerIds: { type: 'array', items: { type: 'string' }, description: '担当者の id の配列' },
     workHours: num('作業時間（時間）'),
     harvestAmount: num('収穫量'),
     wasteAmount: num('廃棄量'),
@@ -42,30 +51,48 @@ const workLogSchema = Schema.object({
     pesticideMethod: oneOf(PESTICIDE_METHODS, '散布方法'),
     weather: oneOf(WEATHERS, '天候'),
     details: str('他の項目に入らなかった補足')
-  },
-  optionalProperties: [
-    'date', 'fieldId', 'workType', 'workerIds', 'workHours', 'harvestAmount', 'wasteAmount',
-    'seedId', 'seedAmount', 'seedUnit', 'seedMethod',
-    'fertilizerId', 'fertilizerAmount', 'fertilizerUnit', 'fertilizerMethod',
-    'pesticideId', 'targetPest', 'dilutionRate', 'pesticideAmount', 'pesticideUnit', 'pesticideMethod',
-    'weather', 'details'
-  ]
-});
-
-let model = null;
-const getModel = () => {
-  if (!model) {
-    const ai = getAI(app, { backend: new GoogleAIBackend() });
-    model = getGenerativeModel(ai, {
-      model: MODEL_NAME,
-      generationConfig: {
-        responseMimeType: 'application/json',
-        responseSchema: workLogSchema,
-        temperature: 0
-      }
-    });
   }
-  return model;
+};
+
+const generationConfig = {
+  responseMimeType: 'application/json',
+  responseJsonSchema: workLogJsonSchema,
+  temperature: 0
+};
+
+// 1. AI Studio の API キーで直接呼ぶ
+const generateWithApiKey = async (prompt) => {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL_NAME)}:generateContent`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': API_KEY },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig
+      })
+    }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const e = new Error(`${res.status} ${data?.error?.status || ''} ${data?.error?.message || ''}`);
+    e.status = res.status;
+    throw e;
+  }
+  const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+  if (!text) throw new Error('empty response');
+  return text;
+};
+
+// 2. Firebase AI Logic で呼ぶ
+let firebaseModel = null;
+const generateWithFirebase = async (prompt) => {
+  if (!firebaseModel) {
+    const ai = getAI(app, { backend: new GoogleAIBackend() });
+    firebaseModel = getGenerativeModel(ai, { model: MODEL_NAME, generationConfig });
+  }
+  const result = await firebaseModel.generateContent(prompt);
+  return result.response.text();
 };
 
 /**
@@ -74,8 +101,7 @@ const getModel = () => {
  */
 export const parseWorkLogFromSpeech = async (transcript, candidates) => {
   const prompt = buildWorkLogPrompt(transcript, candidates);
-  const result = await getModel().generateContent(prompt);
-  const text = result.response.text();
+  const text = API_KEY ? await generateWithApiKey(prompt) : await generateWithFirebase(prompt);
   return JSON.parse(text);
 };
 
@@ -85,11 +111,14 @@ export const describeAiError = (err) => {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return '通信できないため解析できません。電波のある場所で試してください';
   }
-  if (/api-not-enabled|not been used|SERVICE_DISABLED|firebasevertexai|firebaseml/i.test(message)) {
-    return 'AI機能が有効になっていません。Firebaseコンソールで「AI Logic」を有効にしてください';
-  }
   if (/quota|429|RESOURCE_EXHAUSTED|rate/i.test(message)) {
     return 'AIの無料利用枠の上限に達しました。しばらく待ってから試してください';
+  }
+  if (/API key|API_KEY|PERMISSION_DENIED|403|referer/i.test(message)) {
+    return 'AIのAPIキーが使えません。キーの設定や制限を確認してください';
+  }
+  if (/api-not-enabled|not been used|SERVICE_DISABLED|firebasevertexai|firebaseml/i.test(message)) {
+    return 'AI機能が有効になっていません。Firebaseコンソールで「AI Logic」を有効にしてください';
   }
   if (/not found|404/i.test(message) && /model/i.test(message)) {
     return 'AIモデルが見つかりません。モデル名の設定を確認してください';
