@@ -5,7 +5,7 @@
 import React, { useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 
-const getRecognition = () => {
+export const getRecognition = () => {
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) return null;
   const recognition = new SpeechRecognition();
