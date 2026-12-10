@@ -18,6 +18,7 @@ import {
 } from '../../services/viewerAccountService';
 import toast from 'react-hot-toast';
 import { firestoreLogger } from '../../utils/logger';
+import SampleDataPanel from './SampleDataPanel';
 
 const OrganizationSettings = () => {
   const { currentOrganization, userRole, fetchMembers, refreshOrganizations } = useOrganization();
@@ -562,6 +563,9 @@ const OrganizationSettings = () => {
           )}
         </div>
       </div>
+
+      {/* 審査・デモ用のサンプルデータ */}
+      {isAdmin && <SampleDataPanel />}
     </div>
   );
 };
