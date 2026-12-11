@@ -23,6 +23,13 @@ import { firestoreLogger } from '../utils/logger';
  * @param {string} description - 組織の説明（オプション）
  * @returns {Promise<string>} 作成された組織のID
  */
+/**
+ * 招待のメールアドレスの表記をそろえる（前後の空白を除き、小文字にする）。
+ * Firebase Authentication はログイン中のアドレスを小文字で扱うため、
+ * 招待を大文字まじりで保存すると「招待一覧」の検索に一致しなくなる。
+ */
+export const normalizeInviteEmail = (email) => (email || '').trim().toLowerCase();
+
 export const createOrganization = async (userId, name, description = '') => {
   try {
     const orgRef = doc(collection(db, 'organizations'));
@@ -184,16 +191,20 @@ export const deleteOrganization = async (organizationId) => {
  * @param {string} userId - ユーザーID
  * @param {string} role - 役割（admin, member, viewer）
  */
-export const addMemberToOrganization = async (organizationId, userId, role = 'member') => {
+export const addMemberToOrganization = async (organizationId, userId, role = 'member', invitationId = null) => {
   try {
     // ドキュメントIDを userId_organizationId の形式にする
     const memberRef = doc(db, 'organizationMembers', `${userId}_${organizationId}`);
-    await setDoc(memberRef, {
+    const memberData = {
       organizationId,
       userId,
       role,
       joinedAt: serverTimestamp()
-    });
+    };
+    // 招待を承認して自分で加入するときは、どの招待によるものかを残す
+    // （セキュリティルールがその招待を確かめてから加入を許可する）
+    if (invitationId) memberData.invitationId = invitationId;
+    await setDoc(memberRef, memberData);
 
     // ユーザーの所属組織リストを更新
     const userRef = doc(db, 'users', userId);
@@ -319,14 +330,16 @@ export const getUserRoleInOrganization = async (organizationId, userId) => {
  * @param {string} email - 招待するメールアドレス
  * @param {string} role - 付与する役割
  * @param {string} invitedBy - 招待者のユーザーID
+ * @param {string} organizationName - 組織名（招待された人はまだ組織を読めないため、招待に写しておく）
  * @returns {Promise<string>} 招待ID
  */
-export const inviteMemberToOrganization = async (organizationId, email, role, invitedBy) => {
+export const inviteMemberToOrganization = async (organizationId, email, role, invitedBy, organizationName = '') => {
   try {
     const inviteRef = doc(collection(db, 'organizationInvitations'));
     await setDoc(inviteRef, {
       organizationId,
-      email,
+      organizationName,
+      email: normalizeInviteEmail(email),
       role,
       invitedBy,
       status: 'pending',
@@ -356,13 +369,17 @@ export const acceptInvitation = async (invitationId, userId) => {
 
     const inviteData = inviteDoc.data();
 
+    if (inviteData.status !== 'pending') {
+      throw new Error('Invitation is no longer pending');
+    }
+
     // 有効期限チェック
     if (inviteData.expiresAt.toDate() < new Date()) {
       throw new Error('Invitation expired');
     }
 
-    // メンバーとして追加
-    await addMemberToOrganization(inviteData.organizationId, userId, inviteData.role);
+    // メンバーとして追加（加入の根拠として招待IDを付ける）
+    await addMemberToOrganization(inviteData.organizationId, userId, inviteData.role, invitationId);
 
     // 招待を承認済みにマーク
     await updateDoc(doc(db, 'organizationInvitations', invitationId), {
@@ -385,7 +402,7 @@ export const getUserInvitations = async (email) => {
   try {
     const invitationsQuery = query(
       collection(db, 'organizationInvitations'),
-      where('email', '==', email),
+      where('email', '==', normalizeInviteEmail(email)),
       where('status', '==', 'pending')
     );
 
@@ -400,18 +417,25 @@ export const getUserInvitations = async (email) => {
         continue;
       }
 
-      const orgDoc = await getDoc(doc(db, 'organizations', inviteData.organizationId));
-
-      if (orgDoc.exists()) {
-        invitations.push({
-          id: inviteDoc.id,
-          ...inviteData,
-          organization: {
-            id: orgDoc.id,
-            ...orgDoc.data()
-          }
-        });
+      // 招待された人はまだメンバーではないため、セキュリティルールにより組織を読めない。
+      // 読めないとき（ほとんどの場合）は、招待に写しておいた組織名で表示する。
+      // ここで例外を投げると招待一覧ごと空になるので、1件ずつ受け止める。
+      let organization = {
+        id: inviteData.organizationId,
+        name: inviteData.organizationName || '（組織名は参加後に表示されます）'
+      };
+      try {
+        const orgDoc = await getDoc(doc(db, 'organizations', inviteData.organizationId));
+        if (orgDoc.exists()) organization = { id: orgDoc.id, ...orgDoc.data() };
+      } catch (orgError) {
+        // permission-denied は想定どおり（参加前）
       }
+
+      invitations.push({
+        id: inviteDoc.id,
+        ...inviteData,
+        organization
+      });
     }
 
     return invitations;

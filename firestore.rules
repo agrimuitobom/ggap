@@ -28,6 +28,22 @@ service cloud.firestore {
       return getOrgRole(orgId) == 'admin';
     }
 
+    // ヘルパー関数: 自分が作った（所有している）組織か
+    function ownsOrg(orgId) {
+      return get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerId == request.auth.uid;
+    }
+
+    // ヘルパー関数: 作ろうとしているメンバーシップ（data）が、自分宛ての承認待ちの招待どおりか
+    // （招待のID・組織・役割・宛先・期限をすべて確かめる）
+    function invitedAs(data) {
+      let inv = get(/databases/$(database)/documents/organizationInvitations/$(data.invitationId)).data;
+      return inv.email == request.auth.token.email &&
+             inv.organizationId == data.organizationId &&
+             inv.role == data.role &&
+             inv.status == 'pending' &&
+             inv.expiresAt > request.time;
+    }
+
     // ヘルパー関数: メンバーまたは管理者かチェック（書き込み権限）
     function canWriteToOrg(orgId) {
       return getOrgRole(orgId) in ['admin', 'member'];
@@ -68,10 +84,16 @@ service cloud.firestore {
       allow list: if request.auth != null &&
                      (resource.data.userId == request.auth.uid ||
                       isMemberOfOrg(resource.data.organizationId));
-      // 組織作成時の自己追加、または管理者によるメンバー追加
+      // 管理者によるメンバー追加、または自分自身の追加（次のどちらかのときだけ）
+      //   ・自分が作った組織に、管理者として入る（組織作成時）
+      //   ・自分宛ての承認待ちの招待があり、その招待どおりの役割で入る（招待の承認）
+      // ※以前は「自分自身なら誰でも・どの組織にも・どの役割でも」入れてしまっていた
       allow create: if request.auth != null &&
-                       (request.resource.data.userId == request.auth.uid ||
-                        isOrgAdmin(request.resource.data.organizationId));
+                       (isOrgAdmin(request.resource.data.organizationId) ||
+                        (request.resource.data.userId == request.auth.uid &&
+                         membershipId == request.auth.uid + '_' + request.resource.data.organizationId &&
+                         ((request.resource.data.role == 'admin' && ownsOrg(request.resource.data.organizationId)) ||
+                          ('invitationId' in request.resource.data && invitedAs(request.resource.data)))));
       // 管理者のみ更新・削除可能
       allow update, delete: if request.auth != null && isOrgAdmin(resource.data.organizationId);
     }
@@ -86,12 +108,18 @@ service cloud.firestore {
       allow list: if request.auth != null &&
                      (resource.data.email == request.auth.token.email ||
                       isOrgAdmin(resource.data.organizationId));
-      // 管理者のみ招待を作成可能
-      allow create: if request.auth != null && isOrgAdmin(request.resource.data.organizationId);
-      // 招待された本人または管理者のみ更新可能
+      // 管理者のみ招待を作成可能（宛先は小文字にそろえたものに限る。ログイン中のアドレスと比べるため）
+      allow create: if request.auth != null && isOrgAdmin(request.resource.data.organizationId) &&
+                       request.resource.data.email == request.resource.data.email.lower();
+      // 管理者は更新可能。招待された本人は「承認待ち」を「承認済み／辞退」にすることだけできる
+      // （役割や宛先を書き換えてから承認する、といったことはできない）
       allow update: if request.auth != null &&
-                       (request.auth.token.email == resource.data.email ||
-                        isOrgAdmin(resource.data.organizationId));
+                       (isOrgAdmin(resource.data.organizationId) ||
+                        (request.auth.token.email == resource.data.email &&
+                         resource.data.status == 'pending' &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedBy', 'acceptedAt']) &&
+                         request.resource.data.status in ['accepted', 'declined'] &&
+                         request.resource.data.get('acceptedBy', request.auth.uid) == request.auth.uid));
       allow delete: if request.auth != null && isOrgAdmin(resource.data.organizationId);
     }
 
