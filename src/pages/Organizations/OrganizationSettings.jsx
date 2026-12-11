@@ -5,6 +5,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import {
   updateOrganization,
   inviteMemberToOrganization,
+  normalizeInviteEmail,
   removeMemberFromOrganization,
   updateMemberRole
 } from '../../services/organizationService';
@@ -80,7 +81,8 @@ const OrganizationSettings = () => {
   const handleInviteMember = async (e) => {
     e.preventDefault();
 
-    if (!inviteEmail) {
+    const email = normalizeInviteEmail(inviteEmail);
+    if (!email) {
       toast.error('メールアドレスを入力してください');
       return;
     }
@@ -88,11 +90,13 @@ const OrganizationSettings = () => {
     try {
       await inviteMemberToOrganization(
         currentOrganization.id,
-        inviteEmail,
+        email,
         inviteRole,
-        currentUser.uid
+        currentUser.uid,
+        currentOrganization.name || ''
       );
-      toast.success(`${inviteEmail} に招待メールを送信しました`);
+      // メールは送られない。相手がこのアドレスでログインすると「招待一覧」に表示される
+      toast.success(`${email} を招待しました。相手がこのアドレスでログインすると「招待一覧」に表示されます`);
       setInviteEmail('');
       setInviteRole('member');
       setShowInviteForm(false);
