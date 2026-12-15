@@ -1,6 +1,7 @@
 // src/components/Auth/AuthLayout.jsx
 // ログイン・新規登録画面で共通の枠と入力部品
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 
 const INPUT_CLASS =
   'block w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-base text-gray-900 placeholder-gray-400 focus:border-green-600 focus:outline-none focus:ring-2 focus:ring-green-600/30';
@@ -34,6 +35,12 @@ export const AuthLayout = ({ title, error, notice, children }) => (
 
         {children}
       </div>
+
+      <p className="mt-4 text-center text-xs text-gray-500">
+        <Link to="/terms" className="underline hover:text-gray-700">利用規約</Link>
+        <span className="mx-2" aria-hidden="true">・</span>
+        <Link to="/privacy" className="underline hover:text-gray-700">プライバシーポリシー</Link>
+      </p>
     </div>
   </div>
 );

@@ -1,7 +1,7 @@
 // src/pages/WorkLogs/WorkLogForm.jsx
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { collection, addDoc, updateDoc, doc, serverTimestamp, query, where, getDocs, deleteDoc } from 'firebase/firestore';
+import { collection, addDoc, updateDoc, doc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import { useOrganization } from '../../contexts/OrganizationContext';
 import { useAuth } from '../../contexts/AuthContext';
@@ -9,6 +9,9 @@ import { firestoreLogger } from '../../utils/logger';
 import { loadWorkLogDefaults, saveWorkLogDefaults } from '../../utils/workLogDefaults';
 import { getWorkLogTemplates, saveWorkLogTemplate, deleteWorkLogTemplate } from '../../services/templateService';
 import { getCurrentPosition, fetchWeatherForDate } from '../../services/weatherService';
+import { getPlantings, plantingLabel } from '../../services/plantingService';
+import { syncHarvestFromWorkLog } from '../../services/harvestSyncService';
+import { buildRelatedRecords, syncRelatedRecords } from '../../services/workLogRelatedService';
 import QuickTemplateBar from '../../components/QuickActions/QuickTemplateBar';
 import toast from 'react-hot-toast';
 
@@ -22,6 +25,9 @@ import FertilizerSection from '../../components/WorkLog/FertilizerSection';
 import SeedSection from '../../components/WorkLog/SeedSection';
 import VoiceFillPanel from '../../components/WorkLog/VoiceFillPanel';
 import { applyVoiceResult } from '../../utils/voiceWorkLog';
+import LotSelectSection from '../../components/WorkLog/LotSelectSection';
+import SeedLotPicker from '../../components/common/SeedLotPicker';
+import { suggestLotForField } from '../../services/lotNumberService';
 import PesticideSection from '../../components/WorkLog/PesticideSection';
 
 const WorkLogForm = () => {
@@ -29,15 +35,19 @@ const WorkLogForm = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const copyFromId = searchParams.get('copyFrom');
+  // ＋ボタンの「定植記録」などから作業内容を指定して開いた場合
+  const presetWorkType = searchParams.get('workType');
   const { currentOrganization, selfWorkerId } = useOrganization();
   const { currentUser, userProfile } = useAuth();
   const isEditMode = !!id;
   const [templates, setTemplates] = useState([]);
   const [weatherLoading, setWeatherLoading] = useState(false);
+  const [plantings, setPlantings] = useState([]);
+  const [plantingId, setPlantingId] = useState('');
   const defaultsAppliedRef = useRef(false);
 
   // カスタムフックの使用
-  const { fields, users, fertilizers, seeds, pesticides, loading: fetchLoading, error: dataError, fetchExistingData } = useWorkLogData();
+  const { fields, users, fertilizers, seeds, seedUses, pesticides, loading: fetchLoading, error: dataError, fetchExistingData } = useWorkLogData();
   const {
     formData,
     setFormData,
@@ -65,6 +75,7 @@ const WorkLogForm = () => {
           const existingData = await fetchExistingData(id);
           if (!isCancelled) {
             setFormData(existingData);
+            setPlantingId(existingData.plantingId || '');
           }
         } catch (err) {
           if (!isCancelled) {
@@ -95,9 +106,8 @@ const WorkLogForm = () => {
     return () => {
       isCancelled = true;
     };
-    // 依存配列のキーが変わったときだけ再取得する（取得関数は毎回作り直されるため含めない）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, isEditMode, copyFromId]); // 最小限の依存関係のみ
+  // 依存する関数はフック側で固定してあるため、読み込みは id などが変わったときだけ走る
+  }, [id, isEditMode, copyFromId, fetchExistingData, navigate, setFormData, setFormErrors, setFormMessage]);
 
   // 新規入力時、前回使用した圃場・担当者を初期値として反映
   useEffect(() => {
@@ -121,6 +131,30 @@ const WorkLogForm = () => {
     });
     defaultsAppliedRef.current = true;
   }, [isEditMode, copyFromId, fetchLoading, currentOrganization, fields, users, setFormData, selfWorkerId]);
+
+  // 作業内容の指定（?workType=定植）があれば新規入力の初期値にする
+  useEffect(() => {
+    if (isEditMode || copyFromId || !presetWorkType) return;
+    setFormData(prev => (prev.workType ? prev : { ...prev, workType: presetWorkType }));
+  }, [isEditMode, copyFromId, presetWorkType, setFormData]);
+
+  // 栽培中の作付を読み込む
+  useEffect(() => {
+    const loadPlantings = async () => {
+      if (!currentOrganization) return;
+      try {
+        const list = await getPlantings(currentOrganization.id);
+        setPlantings(list.filter((p) => p.status === '栽培中'));
+      } catch (err) {
+        firestoreLogger.error('作付の取得エラー', { organizationId: currentOrganization?.id }, err);
+      }
+    };
+    loadPlantings();
+  }, [currentOrganization]);
+
+  // 選択中の圃場に属する作付（処理区）
+  const plantingsForField = plantings.filter((p) => p.fieldId === formData.fieldId);
+  const selectedPlanting = plantingsForField.find((p) => p.id === plantingId) || null;
 
   // マイテンプレートを読み込み
   useEffect(() => {
@@ -190,159 +224,23 @@ const WorkLogForm = () => {
     }
   };
 
-  // 関連資材レコードを作成する関数
-  const createRelatedRecords = async (workLogRef, selectedField) => {
-    const promises = [];
-
-    // 施肥記録作成
-    if (formData.workType === '施肥' && formData.fertilizerId) {
-      const selectedFertilizer = fertilizers.find(fertilizer => fertilizer.id === formData.fertilizerId);
-
-      // デバッグログ: 選択された肥料のNPK成分を確認
-      firestoreLogger.debug('選択された肥料データを確認', {
-        fertilizerId: selectedFertilizer?.id,
-        fertilizerName: selectedFertilizer?.name,
-        nitrogenContent: selectedFertilizer?.nitrogenContent,
-        phosphorusContent: selectedFertilizer?.phosphorusContent,
-        potassiumContent: selectedFertilizer?.potassiumContent
-      });
-      const fertilizerUseData = {
-        date: new Date(formData.date),
-        fertilizerId: formData.fertilizerId,
-        fertilizerName: selectedFertilizer ? selectedFertilizer.name : '',
-        fieldId: formData.fieldId,
-        fieldName: selectedField?.name || '',
-        appliedBy: currentOrganization.id,
-        appliedByName: currentOrganization.name || '',
-        organizationId: currentOrganization.id,
-        amount: formData.fertilizerAmount ? Number(formData.fertilizerAmount) : null,
-        unit: formData.fertilizerUnit,
-        method: formData.fertilizerMethod,
-        // NPK成分情報を追加
-        nitrogen: selectedFertilizer?.nitrogenContent || 0,
-        phosphorus: selectedFertilizer?.phosphorusContent || 0,
-        potassium: selectedFertilizer?.potassiumContent || 0,
-        notes: `作業日誌より自動作成 (作業ID: ${workLogRef.id})`,
-        workLogId: workLogRef.id,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      };
-
-      // デバッグログ: fertilizerUsesコレクションに保存するデータを確認
-      firestoreLogger.debug('施肥記録の保存データを確認', {
-        fertilizerId: fertilizerUseData.fertilizerId,
-        fertilizerName: fertilizerUseData.fertilizerName,
-        nitrogen: fertilizerUseData.nitrogen,
-        phosphorus: fertilizerUseData.phosphorus,
-        potassium: fertilizerUseData.potassium,
-        amount: fertilizerUseData.amount,
-        unit: fertilizerUseData.unit
-      });
-
-      promises.push(addDoc(collection(db, 'fertilizerUses'), fertilizerUseData));
-    }
-
-    // 播種記録作成
-    if (formData.workType === '播種' && formData.seedId) {
-      const selectedSeed = seeds.find(seed => seed.id === formData.seedId);
-      const seedUseData = {
-        date: new Date(formData.date),
-        seedId: formData.seedId,
-        seedName: selectedSeed ? `${selectedSeed.name} (${selectedSeed.variety})` : '',
-        fieldId: formData.fieldId,
-        fieldName: selectedField?.name || '',
-        plantedBy: currentOrganization.id,
-        plantedByName: currentOrganization.name || '',
-        organizationId: currentOrganization.id,
-        amount: formData.seedAmount ? Number(formData.seedAmount) : null,
-        unit: formData.seedUnit || '粒',
-        method: formData.seedMethod,
-        notes: `作業日誌より自動作成 (作業ID: ${workLogRef.id})`,
-        workLogId: workLogRef.id,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      };
-      promises.push(addDoc(collection(db, 'seedUses'), seedUseData));
-    }
-
-    // 防除記録作成
-    if (formData.workType === '防除' && formData.pesticideId) {
-      const selectedPesticide = pesticides.find(pesticide => pesticide.id === formData.pesticideId);
-      const pesticideUseData = {
-        date: new Date(formData.date),
-        pesticideId: formData.pesticideId,
-        pesticideName: selectedPesticide ? selectedPesticide.name : '',
-        fieldId: formData.fieldId,
-        fieldName: selectedField?.name || '',
-        targetPest: formData.targetPest,
-        appliedBy: currentOrganization.id,
-        appliedByName: currentOrganization.name || '',
-        organizationId: currentOrganization.id,
-        dilutionRate: formData.dilutionRate ? Number(formData.dilutionRate) : null,
-        amount: formData.pesticideAmount ? Number(formData.pesticideAmount) : null,
-        unit: formData.pesticideUnit,
-        treatedArea: formData.treatedArea ? Number(formData.treatedArea) : null,
-        method: formData.pesticideMethod,
-        weather: formData.weather,
-        temperature: formData.temperature ? Number(formData.temperature) : null,
-        windSpeed: formData.windSpeed ? Number(formData.windSpeed) : null,
-        notes: `作業日誌より自動作成 (作業ID: ${workLogRef.id})`,
-        workLogId: workLogRef.id,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      };
-      promises.push(addDoc(collection(db, 'pesticideUses'), pesticideUseData));
-    }
-
-    if (promises.length > 0) {
-      await Promise.all(promises);
-    }
-  };
-
-  // 関連資材レコードを削除する関数
-  // セキュリティルールがドキュメントの組織所属を要求するため、
-  // クエリにも organizationId 条件を含める（workLogId 単独だと権限エラーになる）
-  const deleteRelatedRecords = async (workLogId) => {
-    if (!currentOrganization) return;
-    const orgId = currentOrganization.id;
-    const promises = [];
-
-    // 肥料使用記録の削除
-    const fertilizerQuery = query(
-      collection(db, 'fertilizerUses'),
-      where('organizationId', '==', orgId),
-      where('workLogId', '==', workLogId)
-    );
-    const fertilizerSnapshot = await getDocs(fertilizerQuery);
-    fertilizerSnapshot.forEach(doc => {
-      promises.push(deleteDoc(doc.ref));
+  // 作業日誌から作る施肥・播種/定植・農薬使用記録を同期する。
+  // 作り直しではなく、作業日誌が持つ項目だけを更新するため、
+  // 各記録の側で入力した値（母液・病害虫・保護具など）は消えない。
+  const syncRelated = async (workLogId, selectedField) => {
+    const records = buildRelatedRecords({
+      formData,
+      workLogId,
+      selectedField,
+      users,
+      fertilizers,
+      seeds,
+      seedUses,
+      pesticides,
+      currentUid: currentUser?.uid || '',
+      fallbackName: userProfile?.name || ''
     });
-
-    // 播種記録の削除
-    const seedQuery = query(
-      collection(db, 'seedUses'),
-      where('organizationId', '==', orgId),
-      where('workLogId', '==', workLogId)
-    );
-    const seedSnapshot = await getDocs(seedQuery);
-    seedSnapshot.forEach(doc => {
-      promises.push(deleteDoc(doc.ref));
-    });
-
-    // 防除記録の削除
-    const pesticideQuery = query(
-      collection(db, 'pesticideUses'),
-      where('organizationId', '==', orgId),
-      where('workLogId', '==', workLogId)
-    );
-    const pesticideSnapshot = await getDocs(pesticideQuery);
-    pesticideSnapshot.forEach(doc => {
-      promises.push(deleteDoc(doc.ref));
-    });
-
-    if (promises.length > 0) {
-      await Promise.all(promises);
-    }
+    await syncRelatedRecords(currentOrganization.id, workLogId, records, userProfile?.name || '');
   };
 
   const handleSubmit = async (e) => {
@@ -378,6 +276,14 @@ const WorkLogForm = () => {
         workerNames: selectedWorkers.map(worker => worker.name),
         details: formData.details,
         workHours: formData.workHours ? Number(formData.workHours) : null,
+        // 労働時間の比較には延べ人時（作業時間 × 人数）を使う
+        workerCount: formData.workers.length || null,
+        laborHours: formData.workHours && formData.workers.length
+          ? Number(formData.workHours) * formData.workers.length
+          : null,
+        // 作付（処理区）への紐づけ
+        plantingId: selectedPlanting ? selectedPlanting.id : null,
+        plantingLabel: selectedPlanting ? plantingLabel(selectedPlanting) : '',
         harvestAmount: formData.harvestAmount ? Number(formData.harvestAmount) : null,
         wasteAmount: formData.wasteAmount ? Number(formData.wasteAmount) : null,
         // 施肥関連
@@ -390,6 +296,9 @@ const WorkLogForm = () => {
         seedAmount: formData.workType === '播種' && formData.seedAmount ? Number(formData.seedAmount) : null,
         seedUnit: formData.workType === '播種' ? (formData.seedUnit || '粒') : null,
         seedMethod: formData.workType === '播種' ? formData.seedMethod : null,
+        // 播種・定植のロットID（作業日誌からもたどれるようにする）
+        // 播種・定植ではそのロット、収穫では「どの播種ロットを収穫したか」を残す
+        lotNumber: ['播種', '定植', '収穫'].includes(formData.workType) ? (formData.lotNumber || '') : '',
         // 防除関連
         pesticideId: formData.workType === '防除' ? formData.pesticideId : null,
         targetPest: formData.workType === '防除' ? formData.targetPest : null,
@@ -406,12 +315,19 @@ const WorkLogForm = () => {
         updatedAt: serverTimestamp()
       };
 
+      // 収穫記録に反映するための作物名（作付 → 圃場の栽培中作物 の順に採用）
+      const harvestCropName = selectedPlanting?.cropName || selectedField?.currentCrop || '';
+
       if (isEditMode) {
         await updateDoc(doc(db, 'workLogs', id), workLogData);
 
         // 関連レコードを一度削除して再作成（整合性を保つため）
-        await deleteRelatedRecords(id);
-        await createRelatedRecords(doc(db, 'workLogs', id), selectedField);
+        await syncRelated(id, selectedField);
+
+        // 収穫は harvests に反映する（作り直しではなく更新するのでロット番号は保たれる）
+        await syncHarvestFromWorkLog(currentOrganization.id, id, workLogData, {
+          cropName: harvestCropName
+        });
 
         setFormMessage('作業日誌が正常に更新されました');
       } else {
@@ -421,7 +337,11 @@ const WorkLogForm = () => {
         const workLogRef = await addDoc(collection(db, 'workLogs'), workLogData);
 
         // 関連資材記録を作成
-        await createRelatedRecords(workLogRef, selectedField);
+        await syncRelated(workLogRef.id, selectedField);
+
+        await syncHarvestFromWorkLog(currentOrganization.id, workLogRef.id, workLogData, {
+          cropName: harvestCropName
+        });
 
         setFormMessage('作業日誌が正常に登録されました');
         resetForm();
@@ -517,6 +437,28 @@ const WorkLogForm = () => {
           </div>
         )}
 
+        {/* 作付（処理区）への紐づけ */}
+        {plantingsForField.length > 0 && (
+          <div className="mobile-form-field mb-4">
+            <label className="mobile-form-label block text-gray-700 text-sm font-bold mb-2">
+              作付（処理区）
+            </label>
+            <select
+              className="mobile-select shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
+              value={plantingId}
+              onChange={(e) => setPlantingId(e.target.value)}
+            >
+              <option value="">紐づけない</option>
+              {plantingsForField.map((p) => (
+                <option key={p.id} value={p.id}>{plantingLabel(p)}</option>
+              ))}
+            </select>
+            <p className="text-xs text-gray-500 mt-1">
+              紐づけると、処理区ごとの作業時間を集計できます。
+            </p>
+          </div>
+        )}
+
         {/* 基本情報セクション */}
         <BasicInfoSection
           formData={formData}
@@ -542,7 +484,30 @@ const WorkLogForm = () => {
             formData={formData}
             handleChange={handleChange}
             seeds={seeds}
+            seedUses={seedUses}
             setFormData={setFormData}
+          />
+        )}
+
+        {/* 定植の場合。どの播種ロットを定植したのかを残す */}
+        {formData.workType === '定植' && (
+          <LotSelectSection
+            formData={formData}
+            setFormData={setFormData}
+            seedUses={seedUses}
+          />
+        )}
+
+        {/* 収穫の場合。どの播種ロットを収穫したのかを残し、出荷から播種までたどれるようにする */}
+        {formData.workType === '収穫' && (
+          <SeedLotPicker
+            className="mobile-form-group mb-4"
+            label="収穫した播種ロット"
+            description="どの播種ロットを収穫したのかを選びます。出荷先から播種日・種子までさかのぼれるようになります。"
+            value={formData.lotNumber || ''}
+            onChange={(lot) => setFormData({ ...formData, lotNumber: lot })}
+            seedUses={seedUses}
+            suggestion={suggestLotForField(seedUses, formData.fieldId, formData.date)}
           />
         )}
 

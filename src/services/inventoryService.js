@@ -26,13 +26,24 @@ const convert = (amount, fromUnit, toUnit) => {
  * @param {Array} uses - その肥料の使用記録（amount, unit）
  * @returns {{used: number, remaining: number, ratio: number, approximate: boolean}|null}
  */
-export const calcFertilizerStock = (fertilizer, uses) => {
-  const purchaseAmount = Number(fertilizer.purchaseAmount);
-  const purchaseUnit = fertilizer.purchaseUnit;
-  if (!purchaseAmount || !purchaseUnit) return null;
+export const calcFertilizerStock = (fertilizer, uses, purchases = []) => {
+  const purchaseUnit = fertilizer.purchaseUnit || purchases[0]?.unit;
+  if (!purchaseUnit) return null;
+
+  // マスタに書かれた購入量（旧方式）と、買い足した購入記録を合算する
+  let purchaseAmount = Number(fertilizer.purchaseAmount) || 0;
+  let approximate = false;
+  purchases.forEach((p) => {
+    const converted = convert(Number(p.amount) || 0, p.unit || purchaseUnit, purchaseUnit);
+    if (converted === null) {
+      approximate = true;
+      return;
+    }
+    purchaseAmount += converted;
+  });
+  if (!purchaseAmount) return null;
 
   let used = 0;
-  let approximate = false;
   uses.forEach((use) => {
     if (!use.amount) return;
     const converted = convert(Number(use.amount), use.unit || purchaseUnit, purchaseUnit);
@@ -58,10 +69,19 @@ export const calcFertilizerStock = (fertilizer, uses) => {
  * @param {Object} pesticide - 農薬マスタ（purchaseAmount, purchaseUnit）
  * @param {Array} uses - その農薬の使用記録（amount, unit, dilutionRate）
  */
-export const calcPesticideStock = (pesticide, uses) => {
-  const purchaseAmount = Number(pesticide.purchaseAmount);
-  const purchaseUnit = pesticide.purchaseUnit;
-  if (!purchaseAmount || !purchaseUnit) return null;
+export const calcPesticideStock = (pesticide, uses, purchases = []) => {
+  const purchaseUnit = pesticide.purchaseUnit || purchases[0]?.unit;
+  if (!purchaseUnit) return null;
+
+  // マスタに書かれた購入量（旧方式）と、買い足した購入記録を合算する
+  let purchaseAmount = Number(pesticide.purchaseAmount) || 0;
+  purchases.forEach((p) => {
+    const converted = convert(Number(p.amount) || 0, p.unit || purchaseUnit, purchaseUnit);
+    // 単位を換算できない購入記録は合算しない
+    if (converted === null) return;
+    purchaseAmount += converted;
+  });
+  if (!purchaseAmount) return null;
 
   let used = 0;
   uses.forEach((use) => {
@@ -104,19 +124,30 @@ export const formatStock = (stock, unit) => {
  * @param {Array} uses - 使用記録
  * @param {string} idField - 使用記録側で資材を指すフィールド名（'pesticideId' など）
  * @param {Function} calcStock - calcFertilizerStock / calcPesticideStock
+ * @param {Array} purchases - 購入記録（idField で資材を指す）
  * @returns {Array<{id, name, level: 'low'|'empty', display: string}>}
  */
-export const findLowStock = (materials, uses, idField, calcStock) => {
-  const usesByMaterial = {};
-  uses.forEach((use) => {
-    const materialId = use[idField];
-    if (!materialId) return;
-    if (!usesByMaterial[materialId]) usesByMaterial[materialId] = [];
-    usesByMaterial[materialId].push(use);
-  });
+export const findLowStock = (materials, uses, idField, calcStock, purchases = []) => {
+  const groupById = (records) => {
+    const grouped = {};
+    records.forEach((record) => {
+      const materialId = record[idField];
+      if (!materialId) return;
+      if (!grouped[materialId]) grouped[materialId] = [];
+      grouped[materialId].push(record);
+    });
+    return grouped;
+  };
+  const usesByMaterial = groupById(uses);
+  // 買い足した分（購入記録）も在庫に含める
+  const purchasesByMaterial = groupById(purchases);
   return materials
     .map((material) => {
-      const stock = formatStock(calcStock(material, usesByMaterial[material.id] || []), material.purchaseUnit);
+      const materialPurchases = purchasesByMaterial[material.id] || [];
+      const stock = formatStock(
+        calcStock(material, usesByMaterial[material.id] || [], materialPurchases),
+        material.purchaseUnit || materialPurchases[0]?.unit
+      );
       if (!stock || stock.level === 'ok') return null;
       return { id: material.id, name: material.name || '名称未設定', level: stock.level, display: stock.display };
     })

@@ -7,8 +7,9 @@ const QUICK_ACTIONS = [
   { label: '作業日誌', icon: '📝', link: '/work-logs/new', color: 'bg-blue-600' },
   { label: '収穫記録', icon: '🌾', link: '/harvests/quick', color: 'bg-emerald-600' },
   { label: '施肥記録', icon: '🌱', link: '/fertilizer-uses/new', color: 'bg-yellow-600' },
-  { label: '農薬使用記録', icon: '🧪', link: '/pesticide-uses/new', color: 'bg-red-600' },
-  { label: '播種・定植記録', icon: '🌿', link: '/seed-uses/new', color: 'bg-purple-600' }
+  { label: '播種記録', icon: '🌿', link: '/seed-uses/new', color: 'bg-purple-600' },
+  // 作業日誌を「定植」選択済みで開き、定植したロットIDを選べるようにする
+  { label: '定植記録', icon: '🪴', link: '/work-logs/new?workType=定植', color: 'bg-teal-600' }
 ];
 
 // 入力フォームでは保存ボタンなどに重なるため表示しない

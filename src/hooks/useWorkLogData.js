@@ -1,5 +1,5 @@
 // src/hooks/useWorkLogData.js
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { collection, query, where, getDocs, doc, getDoc } from 'firebase/firestore';
 import { db } from '../services/firebase';
 import { useAuth } from '../contexts/AuthContext';
@@ -14,6 +14,8 @@ export const useWorkLogData = (editId = null) => {
   const [users, setUsers] = useState([]);
   const [fertilizers, setFertilizers] = useState([]);
   const [seeds, setSeeds] = useState([]);
+  // ロットIDの採番・選択に使う既存の播種・定植記録
+  const [seedUses, setSeedUses] = useState([]);
   const [pesticides, setPesticides] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -33,13 +35,15 @@ export const useWorkLogData = (editId = null) => {
           workersList,
           fertilizersSnapshot,
           seedsSnapshot,
-          pesticidesSnapshot
+          pesticidesSnapshot,
+          seedUsesSnapshot
         ] = await Promise.all([
           getDocs(query(collection(db, 'fields'), where('organizationId', '==', orgId))),
           getWorkers(orgId, currentUser.uid),
           getDocs(query(collection(db, 'fertilizers'), where('organizationId', '==', orgId))),
           getDocs(query(collection(db, 'seeds'), where('organizationId', '==', orgId))),
-          getDocs(query(collection(db, 'pesticides'), where('organizationId', '==', orgId)))
+          getDocs(query(collection(db, 'pesticides'), where('organizationId', '==', orgId))),
+          getDocs(query(collection(db, 'seedUses'), where('organizationId', '==', orgId)))
         ]);
 
         // データを配列に変換
@@ -69,6 +73,7 @@ export const useWorkLogData = (editId = null) => {
         setFertilizers(fertilizersList);
         setSeeds(seedsList);
         setPesticides(pesticidesList);
+        setSeedUses(seedUsesSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
 
       } catch (err) {
         firestoreLogger.error('作業日誌フォームデータの取得エラー', { organizationId: currentOrganization?.id }, err);
@@ -82,13 +87,30 @@ export const useWorkLogData = (editId = null) => {
   }, [currentUser, currentOrganization]);
 
   // 既存データを取得する関数
-  const fetchExistingData = async (id) => {
+  // 画面側の useEffect から呼ばれるため、描画のたびに作り直さない
+  const fetchExistingData = useCallback(async (id) => {
     try {
       const docRef = doc(db, 'workLogs', id);
       const docSnap = await getDoc(docRef);
       
       if (docSnap.exists()) {
         const data = docSnap.data();
+
+        // 作業日誌の更新時は関連記録を作り直すため、播種・定植記録の側で
+        // 入力したロットIDや病害虫の記録がそのままだと失われる。
+        // 読み込み時に引き継いでおき、保存で書き戻す。
+        let linkedSeedUse = null;
+        try {
+          const linkedSnapshot = await getDocs(query(
+            collection(db, 'seedUses'),
+            where('organizationId', '==', data.organizationId),
+            where('workLogId', '==', id)
+          ));
+          linkedSeedUse = linkedSnapshot.docs[0]?.data() || null;
+        } catch (linkErr) {
+          firestoreLogger.info('関連する播種・定植記録を取得できませんでした', { workLogId: id });
+        }
+
         return {
           date: data.date?.toDate().toISOString().split('T')[0] || new Date().toISOString().split('T')[0],
           fieldId: data.fieldId || '',
@@ -102,6 +124,11 @@ export const useWorkLogData = (editId = null) => {
           fertilizerId: data.fertilizerId || '',
           fertilizerAmount: data.fertilizerAmount?.toString() || '',
           fertilizerUnit: data.fertilizerUnit || 'kg',
+          lotNumber: linkedSeedUse?.lotNumber || data.lotNumber || '',
+          // 播種・定植記録側で入力された病害虫の記録を引き継ぐ
+          pestStatus: linkedSeedUse?.pestStatus || 'なし',
+          pestDetail: linkedSeedUse?.pestDetail || '',
+          pestAction: linkedSeedUse?.pestAction || '',
           fertilizerMethod: data.fertilizerMethod || '',
           // 播種関連
           seedId: data.seedId || '',
@@ -119,7 +146,8 @@ export const useWorkLogData = (editId = null) => {
           weather: data.weather || '',
           temperature: data.temperature?.toString() || '',
           windSpeed: data.windSpeed?.toString() || '',
-          photoUrls: data.photoUrls || []
+          photoUrls: data.photoUrls || [],
+          plantingId: data.plantingId || ''
         };
       } else {
         throw new Error('指定された作業日誌データが見つかりません。');
@@ -128,13 +156,14 @@ export const useWorkLogData = (editId = null) => {
       firestoreLogger.error('作業日誌の既存データ取得エラー', { workLogId: id }, err);
       throw err;
     }
-  };
+  }, []);
 
   return {
     fields,
     users,
     fertilizers,
     seeds,
+    seedUses,
     pesticides,
     loading,
     error,

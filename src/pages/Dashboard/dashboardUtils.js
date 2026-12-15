@@ -271,6 +271,44 @@ export const buildAlerts = (data, now = new Date()) => {
     }
   }
 
+  if (data.ppe) {
+    if (data.ppe.checkOverdue) {
+      alerts.push({
+        id: 'ppe-check-due',
+        severity: 'warning',
+        title: data.ppe.daysSinceCheck === null
+          ? '保護具の着用確認がまだ実施されていません'
+          : `保護具の着用確認から${data.ppe.daysSinceCheck}日が経過`,
+        detail: `提供した保護具が実際に使われている証拠が必要です（目安は${data.ppe.intervalDays}日に1回）。`,
+        to: '/ppe/checks',
+        action: '記録する'
+      });
+    }
+    if (data.ppe.lowStock.length > 0) {
+      alerts.push({
+        id: 'ppe-low-stock',
+        severity: 'warning',
+        title: `在庫が不足している保護具が${data.ppe.lowStock.length}件`,
+        detail: namesPreview(data.ppe.lowStock, (i) => `${i.name}（残り${i.stock}${i.unit || ''}）`),
+        to: '/ppe',
+        action: '確認する'
+      });
+    }
+  }
+
+  if (data.nursery && data.nursery.overdue) {
+    alerts.push({
+      id: 'nursery-check-due',
+      severity: 'warning',
+      title: `育苗中のロット${data.nursery.lotCount}件の病害虫観察が必要です`,
+      detail: data.nursery.daysSinceCheck === null
+        ? `観察記録がまだありません（目安は${data.nursery.intervalDays}日に1回）。`
+        : `前回の観察から${data.nursery.daysSinceCheck}日が経過しています（目安は${data.nursery.intervalDays}日に1回）。`,
+      to: '/nursery-checks',
+      action: '記録する'
+    });
+  }
+
   if (data.draftCount > 0) {
     const countLabel = data.draftCount >= DRAFT_COUNT_LIMIT ? `${DRAFT_COUNT_LIMIT}件以上` : `${data.draftCount}件`;
     alerts.push({

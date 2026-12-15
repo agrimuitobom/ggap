@@ -20,6 +20,12 @@ const initialFormData = {
   seedAmount: '',
   seedUnit: '粒',
   seedMethod: '',
+  // トレーサビリティのロットID（播種で採番し、定植で選ぶ）
+  lotNumber: '',
+  // 播種・定植記録側の病害虫モニタリング（作り直しで失われないよう保持する）
+  pestStatus: 'なし',
+  pestDetail: '',
+  pestAction: '',
   // 防除関連
   pesticideId: '',
   targetPest: '',
@@ -68,17 +74,18 @@ export const useWorkLogForm = (existingData = null) => {
     setMessage('');
   };
 
-  const setFormErrors = (errorMessage) => {
+  // 画面側の useEffect から呼ばれるため、描画のたびに作り直さない
+  const setFormErrors = useCallback((errorMessage) => {
     setError(errorMessage);
-  };
+  }, []);
 
-  const setFormMessage = (successMessage) => {
+  const setFormMessage = useCallback((successMessage) => {
     setMessage(successMessage);
-  };
+  }, []);
 
-  const setFormLoading = (isLoading) => {
+  const setFormLoading = useCallback((isLoading) => {
     setLoading(isLoading);
-  };
+  }, []);
 
   // バリデーション関数
   const validateForm = (fields, users) => {

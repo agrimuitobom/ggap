@@ -11,16 +11,14 @@ import { firestoreLogger } from '../../utils/logger';
 const InvitationsPage = () => {
   const navigate = useNavigate();
   const { currentUser } = useAuth();
-  const { invitations, fetchInvitations, refreshOrganizations } = useOrganization();
+  const { invitations, fetchInvitations, refreshOrganizations, invitationError } = useOrganization();
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (currentUser) {
       fetchInvitations();
     }
-    // 依存配列のキーが変わったときだけ再取得する（取得関数は毎回作り直されるため含めない）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser]);
+  }, [currentUser, fetchInvitations]);
 
   const handleAcceptInvitation = async (invitationId) => {
     setLoading(true);
@@ -76,6 +74,13 @@ const InvitationsPage = () => {
         <p className="text-gray-600 mt-1">あなたへの組織招待を確認できます</p>
       </div>
 
+      {invitationError && (
+        <div className="bg-red-50 border-2 border-red-300 text-red-800 px-4 py-3 mb-4 rounded">
+          <p className="font-bold">招待の取得に失敗しました</p>
+          <p className="text-sm">{invitationError}</p>
+        </div>
+      )}
+
       {invitations.length === 0 ? (
         <div className="bg-white rounded-lg shadow p-8 text-center">
           <svg
@@ -93,6 +98,15 @@ const InvitationsPage = () => {
             />
           </svg>
           <h3 className="mt-2 text-sm font-medium text-gray-900">招待はありません</h3>
+          {/* 照合に使っているメールアドレスを見せる。
+              招待側と1文字でも違えば表示されないため、原因の切り分けに要る */}
+          <p className="mt-2 text-sm text-gray-700">
+            この画面は <span className="font-mono font-bold">{currentUser?.email}</span> 宛の招待を表示します。
+          </p>
+          <p className="text-xs text-gray-500">
+            招待した側が入力したメールアドレスと一致していない場合は表示されません。
+            管理者に、組織設定の「承認待ちの招待」に出ている宛先を確認してもらってください。
+          </p>
           <p className="mt-1 text-sm text-gray-500">
             現在、あなた宛ての組織招待はありません
           </p>

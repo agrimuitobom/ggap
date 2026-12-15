@@ -1,5 +1,5 @@
 // src/contexts/OrganizationContext.js
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useAuth } from './AuthContext';
 import {
   getUserOrganizations,
@@ -30,6 +30,7 @@ export function OrganizationProvider({ children }) {
   const [selfWorkerId, setSelfWorkerId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [invitations, setInvitations] = useState([]);
+  const [invitationError, setInvitationError] = useState('');
 
   // ユーザーの組織一覧を取得
   const fetchUserOrganizations = async () => {
@@ -134,17 +135,20 @@ export function OrganizationProvider({ children }) {
   };
 
   // 招待一覧を取得
-  const fetchInvitations = async () => {
+  const fetchInvitations = useCallback(async () => {
     if (!currentUser) return;
 
     try {
       const invites = await getUserInvitations(currentUser.email);
       setInvitations(invites);
+      setInvitationError('');
     } catch (error) {
-      // 招待一覧は補助的な情報のためトーストは出さず、ログのみ残す
+      // 失敗を黙って握りつぶすと「招待がない」のか「取得に失敗した」のか
+      // 区別できなくなるため、画面に出せるよう控えておく
       firestoreLogger.error('招待一覧の取得エラー', {}, error);
+      setInvitationError(error?.message || '招待一覧の取得に失敗しました');
     }
-  };
+  }, [currentUser]);
 
   // 組織メンバーを取得
   const fetchMembers = async (organizationId) => {
@@ -162,6 +166,9 @@ export function OrganizationProvider({ children }) {
     await fetchUserOrganizations();
   };
 
+  // ログイン・ログアウトのときだけ組織を読み直す。
+  // fetchUserOrganizations は createPersonalOrganization・switchOrganization と
+  // 互いに呼び合う初期化処理のため、依存に入れると読み直しが連鎖する。
   useEffect(() => {
     if (currentUser) {
       // ログイン直後に組織が未確定のまま画面が描画されないよう、取得完了まで待機表示にする
@@ -176,7 +183,6 @@ export function OrganizationProvider({ children }) {
       setInvitations([]);
       setLoading(false);
     }
-    // 依存配列のキーが変わったときだけ再取得する（取得関数は毎回作り直されるため含めない）
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser]);
 
@@ -191,6 +197,7 @@ export function OrganizationProvider({ children }) {
     refreshOrganizations,
     fetchMembers,
     fetchInvitations,
+    invitationError,
     isAdmin: userRole === 'admin',
     isMember: userRole === 'member' || userRole === 'admin',
     isViewer: userRole === 'viewer'

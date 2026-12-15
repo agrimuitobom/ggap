@@ -13,6 +13,8 @@ export const ICON_PATHS = {
   people: 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z',
   reports: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z',
   worklog: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z',
+  nutrient: 'M12 3s6 6.5 6 10.5a6 6 0 01-12 0C6 9.5 12 3 12 3z',
+  data: 'M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4',
   menu: 'M4 6h16M4 12h16M4 18h16',
   close: 'M6 18L18 6M6 6l12 12',
   chevronDown: 'M19 9l-7 7-7-7',
@@ -42,7 +44,9 @@ export const NAV_SECTIONS = [
       { to: '/fields', label: '圃場' },
       { to: '/field-inspections/new', label: '圃場点検記録', match: ['/field-inspections'] },
       { to: '/seeds', label: '種子・苗' },
-      { to: '/seed-uses', label: '播種・定植記録' }
+      { to: '/seed-purchases', label: '種子の購入記録' },
+      { to: '/seed-uses', label: '播種・定植記録' },
+      { to: '/nursery-checks', label: '育苗の病害虫観察' }
     ]
   },
   {
@@ -51,8 +55,11 @@ export const NAV_SECTIONS = [
     icon: 'materials',
     items: [
       { to: '/fertilizers', label: '肥料' },
+      { to: '/fertilizer-purchases', label: '肥料の購入記録' },
+      { to: '/stock-solutions', label: '母液（原液）調製記録' },
       { to: '/fertilizer-uses', label: '施肥記録' },
       { to: '/pesticides', label: '農薬' },
+      { to: '/pesticide-purchases', label: '農薬の購入記録' },
       { to: '/pesticide-uses', label: '農薬使用記録' },
       { to: '/material-disposals', label: '保管・廃棄記録' }
     ]
@@ -68,10 +75,13 @@ export const NAV_SECTIONS = [
   },
   {
     id: 'safety',
-    label: '衛生・安全管理',
+    label: '安全・環境管理',
     icon: 'safety',
     items: [
       { to: '/water', label: '水源・水質管理' },
+      { to: '/biodiversity', label: '生物多様性モニタリング' },
+      { to: '/ppe/checks', label: '保護具の着用確認' },
+      { to: '/ppe', label: '保護具の品目・在庫' },
       { to: '/self-assessments', label: '自己点検' },
       { to: '/incidents', label: '事故・ヒヤリハット' },
       { to: '/equipment', label: '機器の校正・点検' },
@@ -91,7 +101,8 @@ export const NAV_SECTIONS = [
       { to: '/reports/mass-balance', label: 'マスバランス照合' },
       { to: '/reports/traceability', label: 'トレーサビリティ' },
       { to: '/reports/training', label: '教育・訓練記録簿' },
-      { to: '/reports/business-analytics', label: '経営分析' }
+      { to: '/reports/business-analytics', label: '経営分析' },
+      { to: '/research', label: '研究データ分析' }
     ]
   },
   {
@@ -104,6 +115,17 @@ export const NAV_SECTIONS = [
       { to: '/organizations/switch', label: '組織の切り替え' },
       { to: '/organizations/settings', label: '組織設定' },
       { to: '/organizations/invitations', label: '招待一覧', badge: 'invitations' }
+    ]
+  },
+  {
+    id: 'data',
+    label: 'データ・その他',
+    icon: 'data',
+    items: [
+      { to: '/backup', label: 'バックアップ・復元' },
+      { to: '/trash', label: 'ゴミ箱' },
+      { to: '/terms', label: '利用規約' },
+      { to: '/privacy', label: 'プライバシーポリシー' }
     ]
   }
 ];
