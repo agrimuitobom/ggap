@@ -355,6 +355,56 @@ export const inviteMemberToOrganization = async (organizationId, email, role, in
 };
 
 /**
+ * 組織に出ている招待の一覧を取得（管理者用）
+ * メールは送信されないため、管理者が「誰宛に招待を出したか」を
+ * 確認できないと、招待が届かない理由が分からなくなる。
+ * @param {string} organizationId - 組織ID
+ */
+export const getOrganizationInvitations = async (organizationId, organizationName = '') => {
+  try {
+    const invitationsQuery = query(
+      collection(db, 'organizationInvitations'),
+      where('organizationId', '==', organizationId)
+    );
+    const snapshot = await getDocs(invitationsQuery);
+    const invitations = snapshot.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((inv) => inv.status === 'pending');
+
+    // 招待の照合はメールアドレスの完全一致で行う。過去に大文字や空白が
+    // 混ざったまま保存された招待は相手の画面に出ないため、ここでそろえる。
+    for (const inv of invitations) {
+      const patch = {};
+      const normalized = (inv.email || '').trim().toLowerCase();
+      if (normalized && normalized !== inv.email) {
+        patch.email = normalized;
+      }
+      // 組織名の写しが無い招待は、相手の画面で組織名を出せないため補う
+      if (!inv.organizationName && organizationName) {
+        patch.organizationName = organizationName;
+      }
+      if (Object.keys(patch).length > 0) {
+        await updateDoc(doc(db, 'organizationInvitations', inv.id), patch);
+        Object.assign(inv, patch);
+      }
+    }
+
+    return invitations;
+  } catch (error) {
+    firestoreLogger.error('Error fetching organization invitations', {}, error);
+    throw error;
+  }
+};
+
+/**
+ * 招待を取り消す（管理者用）
+ * @param {string} invitationId - 招待ID
+ */
+export const cancelInvitation = async (invitationId) => {
+  await deleteDoc(doc(db, 'organizationInvitations', invitationId));
+};
+
+/**
  * 招待を承認してメンバーに加入
  * @param {string} invitationId - 招待ID
  * @param {string} userId - ユーザーID
@@ -412,8 +462,8 @@ export const getUserInvitations = async (email) => {
     for (const inviteDoc of snapshot.docs) {
       const inviteData = inviteDoc.data();
 
-      // 有効期限チェック
-      if (inviteData.expiresAt.toDate() < new Date()) {
+      // 有効期限チェック（期限が入っていない古い招待は有効として扱う）
+      if (inviteData.expiresAt?.toDate && inviteData.expiresAt.toDate() < new Date()) {
         continue;
       }
 

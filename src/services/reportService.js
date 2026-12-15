@@ -11,6 +11,7 @@ import { db } from './firebase';
 import { format, startOfMonth, endOfMonth, startOfYear, endOfYear } from 'date-fns';
 import ExcelJS from 'exceljs';
 import { businessLogger } from '../utils/logger';
+import { calcNutrients, calcFromStockSolution, hasNoNutrientData } from './fertilizerCalc';
 
 export class ReportService {
   constructor(organizationId) {
@@ -85,9 +86,29 @@ export class ReportService {
       });
 
       const fertilizerUsesSnapshot = await getDocs(fertilizerUsesQuery);
-      
+
       businessLogger.debug('Query result received', { count: fertilizerUsesSnapshot.size });
-      
+
+      // 成分(%)と比重は肥料マスタ側にあるため、ここで突き合わせる。
+      // 使用記録に成分を写し取っていないので、マスタを直せば過去の記録も正しくなる。
+      const fertilizersSnapshot = await getDocs(
+        query(collection(db, 'fertilizers'), where('organizationId', '==', this.organizationId))
+      );
+      const fertilizerMap = {};
+      fertilizersSnapshot.forEach((f) => {
+        fertilizerMap[f.id] = { id: f.id, ...f.data() };
+      });
+
+      // 母液（原液タンク）を希釈して施用した記録は、母液の調製内容から
+      // 肥料製品の消費量をさかのぼって成分量を求める
+      const solutionsSnapshot = await getDocs(
+        query(collection(db, 'stockSolutions'), where('organizationId', '==', this.organizationId))
+      );
+      const solutionMap = {};
+      solutionsSnapshot.forEach((sol) => {
+        solutionMap[sol.id] = { id: sol.id, ...sol.data() };
+      });
+
       const fertilizerUsage = [];
       
       fertilizerUsesSnapshot.forEach(doc => {
@@ -102,17 +123,49 @@ export class ReportService {
           fertilizerName: data.fertilizerName
         });
         
+        const usesStockSolution = data.sourceType === '母液' && data.stockSolutionId;
+        const solution = usesStockSolution ? solutionMap[data.stockSolutionId] : null;
+        const fertilizer = fertilizerMap[data.fertilizerId] || {};
+        const calc = usesStockSolution
+          ? calcFromStockSolution(data, solution, fertilizerMap)
+          : calcNutrients(data, fertilizer);
+
         fertilizerUsage.push({
           id: doc.id,
           date: data.date?.toDate() || new Date(),
           fieldName: data.fieldName,
-          fertilizerName: data.fertilizerName,
+          fertilizerName: usesStockSolution
+            ? (solution?.name || data.fertilizerName || '母液（記録なし）')
+            : data.fertilizerName,
           amount: data.amount,
           unit: data.unit,
           method: data.method,
-          nitrogen: data.nitrogen || 0,
-          phosphorus: data.phosphorus || 0,
-          potassium: data.potassium || 0,
+          sourceType: data.sourceType || '肥料',
+          stockSolutionId: data.stockSolutionId || null,
+          stockSolutionName: solution?.name || '',
+          consumed: calc.consumed || [],
+          // 希釈して使う液肥のための情報
+          amountBasis: data.amountBasis || '原液',
+          dilutionRatio: data.dilutionRatio || null,
+          // 成分(%)は肥料マスタから引く。マスタを直せば過去の記録にも反映される
+          nitrogen: usesStockSolution ? null : (fertilizer.nitrogenContent ?? 0),
+          phosphorus: usesStockSolution ? null : (fertilizer.phosphorusContent ?? 0),
+          potassium: usesStockSolution ? null : (fertilizer.potassiumContent ?? 0),
+          density: fertilizer.density ?? null,
+          formType: fertilizer.formType || '',
+          // pH調整剤などは肥料ではないため、集計上は区別できるようにする
+          materialType: fertilizer.type || '',
+          hasNoNutrientData: usesStockSolution
+            ? (solution?.ingredients || []).some((ing) => hasNoNutrientData(fertilizerMap[ing.fertilizerId] || {}))
+            : hasNoNutrientData(fertilizer),
+          fertilizerMissing: !usesStockSolution && !fertilizerMap[data.fertilizerId],
+          // 換算結果（換算できない場合は null）
+          stockAmount: calc.stockAmount,
+          massKg: calc.massKg,
+          n: calc.n,
+          p: calc.p,
+          k: calc.k,
+          calcReason: calc.reason,
           applicator: data.appliedByName || '',
           notes: data.notes
         });
@@ -190,13 +243,38 @@ export class ReportService {
   // 収穫・出荷トレーサビリティレポート（拡張版）
   async getTraceabilityReport(startDate, endDate) {
     try {
-      // 並列でデータ取得
-      const [harvestsSnapshot, shipmentsSnapshot, pesticideUsesSnapshot, fertilizerUsesSnapshot, workLogsSnapshot] = await Promise.all([
+      // 収穫・出荷と、播種・定植記録（ロットの起点）を先に取得する
+      const [harvestsSnapshot, shipmentsSnapshot, seedUsesSnapshot] = await Promise.all([
         getDocs(this.createDateRangeQuery('harvests', 'harvestDate', startDate, endDate)),
         getDocs(this.createDateRangeQuery('shipments', 'shipmentDate', startDate, endDate)),
-        getDocs(this.createDateRangeQuery('pesticideUses', 'date', startDate, endDate)),
-        getDocs(this.createDateRangeQuery('fertilizerUses', 'date', startDate, endDate)),
-        getDocs(this.createDateRangeQuery('workLogs', 'date', startDate, endDate))
+        getDocs(query(collection(db, 'seedUses'), where('organizationId', '==', this.organizationId)))
+      ]);
+
+      const seedUses = seedUsesSnapshot.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          ...data,
+          date: data.date?.toDate ? data.date.toDate() : (data.date ? new Date(data.date) : null)
+        };
+      });
+
+      // 期間内に収穫したロットの播種日までさかのぼって、農薬・肥料・作業を取得する。
+      // 期間の開始日で切ると、期間より前に行った防除がロットの履歴から漏れるため。
+      const tracedLots = new Set(
+        harvestsSnapshot.docs.map((d) => d.data().seedLotNumber).filter(Boolean)
+      );
+      let historyStart = startDate;
+      seedUses.forEach((u) => {
+        if (u.lotNumber && tracedLots.has(u.lotNumber) && u.date && u.date < historyStart) {
+          historyStart = u.date;
+        }
+      });
+
+      const [pesticideUsesSnapshot, fertilizerUsesSnapshot, workLogsSnapshot] = await Promise.all([
+        getDocs(this.createDateRangeQuery('pesticideUses', 'date', historyStart, endDate)),
+        getDocs(this.createDateRangeQuery('fertilizerUses', 'date', historyStart, endDate)),
+        getDocs(this.createDateRangeQuery('workLogs', 'date', historyStart, endDate))
       ]);
 
       const harvests = [];
@@ -217,6 +295,8 @@ export class ReportService {
           unit: data.unit,
           qualityGrade: data.qualityGrade || data.quality,
           lotNumber: data.lotNumber,
+          // どの播種ロットを収穫したか
+          seedLotNumber: data.seedLotNumber || '',
           notes: data.notes
         });
       });
@@ -287,7 +367,7 @@ export class ReportService {
         });
       });
 
-      return { harvests, shipments, pesticideUses, fertilizerUses, workLogs };
+      return { harvests, shipments, pesticideUses, fertilizerUses, workLogs, seedUses };
     } catch (error) {
       businessLogger.error('トレーサビリティレポートの取得エラー', { operation: 'getTraceabilityReport', organizationId: this.organizationId }, error);
       throw error;

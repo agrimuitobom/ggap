@@ -124,6 +124,14 @@ const Register = () => {
           value={passwordConfirm}
           onChange={(e) => setPasswordConfirm(e.target.value)}
         />
+        {/* 登録＝規約・ポリシーへの同意であることを明示する */}
+        <p className="text-xs text-gray-500">
+          アカウントを登録することで、
+          <Link to="/terms" className="text-green-700 underline hover:text-green-900">利用規約</Link>
+          および
+          <Link to="/privacy" className="text-green-700 underline hover:text-green-900">プライバシーポリシー</Link>
+          に同意したものとみなされます。
+        </p>
         <PrimaryButton type="submit" disabled={loading}>
           {loading ? '登録中…' : 'アカウント登録'}
         </PrimaryButton>

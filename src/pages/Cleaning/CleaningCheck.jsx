@@ -29,6 +29,10 @@ import {
   isAfter
 } from 'date-fns';
 
+// カレンダーの列幅（px）。項目名の列と日付の列で固定する
+const LABEL_COL_WIDTH = 208;
+const DAY_COL_WIDTH = 44;
+
 const CleaningCheck = () => {
   const { userProfile } = useAuth();
   const { currentOrganization, isMember } = useOrganization();
@@ -410,10 +414,24 @@ const CleaningCheck = () => {
             </div>
           ) : (
             <div className="bg-white shadow rounded-lg overflow-x-auto">
-              <table className="border-collapse text-sm">
+              {/* 列幅を内容に左右されず一定に保つ。
+                  table-fixed だけでは表全体の幅が auto のままで、結局
+                  内容に応じた幅になってしまうため、colgroup で各列の幅を
+                  指定し、表の総幅も明示する。これで1桁の日と2桁の日で
+                  列幅が変わらなくなる。 */}
+              <table
+                className="border-collapse text-sm table-fixed"
+                style={{ width: LABEL_COL_WIDTH + monthDays.length * DAY_COL_WIDTH }}
+              >
+                <colgroup>
+                  <col style={{ width: LABEL_COL_WIDTH }} />
+                  {monthDays.map((day) => (
+                    <col key={`col-${day.toISOString()}`} style={{ width: DAY_COL_WIDTH }} />
+                  ))}
+                </colgroup>
                 <thead>
                   <tr>
-                    <th className="sticky left-0 z-10 bg-gray-100 border px-3 py-2 text-left whitespace-nowrap min-w-44">
+                    <th className="sticky left-0 z-10 bg-gray-100 border px-3 py-2 text-left align-bottom">
                       項目
                     </th>
                     {monthDays.map((day) => {
@@ -422,7 +440,7 @@ const CleaningCheck = () => {
                       return (
                         <th
                           key={day.toISOString()}
-                          className={`border px-1 py-2 text-center w-9 ${
+                          className={`border px-1 py-2 text-center w-10 ${
                             wd === 0 ? 'text-red-500' : wd === 6 ? 'text-blue-500' : 'text-gray-600'
                           } ${isSameDay(day, today) ? 'bg-green-50' : 'bg-gray-50'}`}
                         >
@@ -446,8 +464,8 @@ const CleaningCheck = () => {
                 <tbody>
                   {items.map((item) => (
                     <tr key={item.id}>
-                      <td className="sticky left-0 z-10 bg-white border px-3 py-2 whitespace-nowrap">
-                        <span className="font-medium">{item.name}</span>
+                      <td className="sticky left-0 z-10 bg-white border px-3 py-2 align-top break-words">
+                        <span className="block font-medium leading-snug">{item.name}</span>
                         {item.frequencyLabel && (
                           <span className="block text-[10px] text-gray-500">{item.frequencyLabel}</span>
                         )}
@@ -461,7 +479,7 @@ const CleaningCheck = () => {
                           <td
                             key={day.toISOString()}
                             onClick={() => toggleMonthCell(item, day)}
-                            className={`border text-center h-9 w-9 ${
+                            className={`border text-center h-9 w-10 ${
                               !applicable ? 'bg-gray-100' : ''
                             } ${isMember && !future ? 'cursor-pointer hover:bg-green-50' : ''}`}
                           >

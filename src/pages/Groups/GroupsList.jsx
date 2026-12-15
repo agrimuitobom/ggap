@@ -1,27 +1,22 @@
 // src/pages/Groups/GroupsList.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { collection, query, getDocs, deleteDoc, doc, where } from 'firebase/firestore';
+import { collection, query, getDocs, where } from 'firebase/firestore';
 import { db } from '../../services/firebase';
+import { moveToTrash } from '../../services/trashService';
 import { useAuth } from '../../contexts/AuthContext';
 import { useOrganization } from '../../contexts/OrganizationContext';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
 
 const GroupsList = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, userProfile } = useAuth();
   const { currentOrganization } = useOrganization();
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
 
-  useEffect(() => {
-    fetchGroups();
-    // 依存配列のキーが変わったときだけ再取得する（取得関数は毎回作り直されるため含めない）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser, currentOrganization]);
-
-  const fetchGroups = async () => {
+  const fetchGroups = useCallback(async () => {
     if (!currentUser || !currentOrganization) return;
 
     try {
@@ -48,7 +43,11 @@ const GroupsList = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentUser, currentOrganization]);
+
+  useEffect(() => {
+    fetchGroups();
+  }, [fetchGroups]);
 
   const handleDelete = async (groupId, groupName) => {
     if (!window.confirm(`「${groupName}」を削除してもよろしいですか？\n\n※グループに所属するメンバーは削除されません。`)) {
@@ -56,7 +55,7 @@ const GroupsList = () => {
     }
 
     try {
-      await deleteDoc(doc(db, 'groups', groupId));
+      await moveToTrash('groups', groupId, currentOrganization.id, userProfile?.name);
       setGroups(groups.filter(group => group.id !== groupId));
       toast.success('グループを削除しました');
     } catch (err) {

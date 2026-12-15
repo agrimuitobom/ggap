@@ -1,8 +1,10 @@
 // src/pages/Visitors/VisitorsList.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { collection, query, where, orderBy, getDocs, deleteDoc, doc, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, orderBy, getDocs, addDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../services/firebase';
+import { moveToTrash } from '../../services/trashService';
+import { useAuth } from '../../contexts/AuthContext';
 import { useOrganization } from '../../contexts/OrganizationContext';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
@@ -12,6 +14,7 @@ import { firestoreLogger } from '../../utils/logger';
 const VisitorsList = () => {
   const navigate = useNavigate();
   const { currentOrganization } = useOrganization();
+  const { userProfile } = useAuth();
   const [visitors, setVisitors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -62,15 +65,7 @@ const VisitorsList = () => {
     }
   ];
 
-  useEffect(() => {
-    if (currentOrganization) {
-      fetchVisitors();
-    }
-    // 依存配列のキーが変わったときだけ再取得する（取得関数は毎回作り直されるため含めない）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentOrganization]);
-
-  const fetchVisitors = async () => {
+  const fetchVisitors = useCallback(async () => {
     if (!currentOrganization) return;
 
     try {
@@ -97,7 +92,13 @@ const VisitorsList = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentOrganization]);
+
+  useEffect(() => {
+    if (currentOrganization) {
+      fetchVisitors();
+    }
+  }, [currentOrganization, fetchVisitors]);
 
   const handleDelete = async (id) => {
     if (deleteConfirm !== id) {
@@ -106,7 +107,7 @@ const VisitorsList = () => {
     }
 
     try {
-      await deleteDoc(doc(db, 'visitors', id));
+      await moveToTrash('visitors', id, currentOrganization.id, userProfile?.name);
       setVisitors(visitors.filter(visitor => visitor.id !== id));
       setDeleteConfirm(null);
       toast.success('訪問者記録を削除しました');

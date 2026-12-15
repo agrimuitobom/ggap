@@ -7,6 +7,12 @@ import VoiceFillPanel from '../../components/WorkLog/VoiceFillPanel';
 import { applyVoiceResultTo } from '../../utils/voiceWorkLog';
 import { useOrganization } from '../../contexts/OrganizationContext';
 import { uiLogger } from '../../utils/logger';
+import { nextLotNumber, collectSelectableLots, lotPrefix } from '../../services/lotNumberService';
+
+// 定植で選べるロットの表示件数。これを超える古いものは「その他」にまとめる
+const RECENT_LOT_COUNT = 10;
+// 「その他（それ以前のロット）」を選んだことを表す値
+const OLDER_LOTS = '__older__';
 
 // 音声入力（AI解析）の結果を、このフォームの項目へ対応づける
 const VOICE_KEY_MAP = {
@@ -20,6 +26,10 @@ const SeedUseForm = () => {
   const location = useLocation();
   const { currentOrganization } = useOrganization();
   const [seeds, setSeeds] = useState([]);
+  // 既存の播種記録。ロットIDの採番と、定植時の選択肢に使う
+  const [seedUses, setSeedUses] = useState([]);
+  // 「その他」を選んで、古いロットの一覧を開いているか
+  const [showOlderLots, setShowOlderLots] = useState(false);
   const [fields, setFields] = useState([]);
   const [formData, setFormData] = useState({
     date: new Date().toISOString().split('T')[0],
@@ -28,6 +38,12 @@ const SeedUseForm = () => {
     amount: '',
     unit: '粒',
     method: '',
+    // トレーサビリティの背番号。播種で採番し、定植・収穫へ引き継ぐ
+    lotNumber: '',
+    // FV-Smart 26.03: 育苗した種苗の病害虫モニタリング記録
+    pestStatus: 'なし',
+    pestDetail: '',
+    pestAction: '',
     notes: ''
   });
   const [loading, setLoading] = useState(false);
@@ -69,6 +85,13 @@ const SeedUseForm = () => {
         });
         setSeeds(seedsList);
 
+        // 既存の播種・定植記録（ロットIDの採番と定植時の選択に使う）
+        const usesSnapshot = await getDocs(query(
+          collection(db, 'seedUses'),
+          where('organizationId', '==', currentOrganization.id)
+        ));
+        setSeedUses(usesSnapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+
         // 圃場データを取得（組織IDでフィルタリング）
         const fieldsQuery = query(
           collection(db, 'fields'),
@@ -98,6 +121,10 @@ const SeedUseForm = () => {
               amount: data.amount?.toString() || '',
               unit: data.unit || '粒',
               method: data.method || '',
+              lotNumber: data.lotNumber || '',
+              pestStatus: data.pestStatus || 'なし',
+              pestDetail: data.pestDetail || '',
+              pestAction: data.pestAction || '',
               notes: data.notes || ''
             });
           } else {
@@ -115,6 +142,44 @@ const SeedUseForm = () => {
 
     fetchData();
   }, [id, isEditMode, navigate, currentOrganization]);
+
+  // 既存のロットID（播種で採番されたもの）
+  const existingLots = seedUses
+    .map((u) => u.lotNumber)
+    .filter(Boolean);
+
+  // 定植のときに選べるロット（新しい順）。
+  // 編集中の記録自身は候補から外す（自分を指してもたどれない）
+  const sowingLots = collectSelectableLots(
+    isEditMode ? seedUses.filter((u) => u.id !== id) : seedUses
+  );
+
+  const recentLots = sowingLots.slice(0, RECENT_LOT_COUNT);
+  const olderLots = sowingLots.slice(RECENT_LOT_COUNT);
+
+  const transplanting = formData.method === '定植';
+
+  // 編集などで古いロットが選ばれている場合は、最初から古い一覧を開いておく
+  const selectedIsOlder = olderLots.some((u) => u.lotNumber === formData.lotNumber);
+  const olderOpen = showOlderLots || selectedIsOlder;
+
+  const lotLabel = (u) => {
+    const d = u.date?.toDate ? u.date.toDate().toLocaleDateString('ja-JP') : '';
+    return `${u.lotNumber}${d ? `（${d} 播種）` : ''}${u.seedName ? ` ${u.seedName}` : ''}`;
+  };
+
+  const suggestLotNumber = () => {
+    // 編集中の記録自身のロットIDは、採番の対象から外す
+    const others = isEditMode
+      ? seedUses.filter((u) => u.id !== id).map((u) => u.lotNumber).filter(Boolean)
+      : existingLots;
+    const next = nextLotNumber(others, formData.date);
+    if (!next) {
+      setError('作業日から令和の年を判定できませんでした。');
+      return;
+    }
+    setFormData((prev) => ({ ...prev, lotNumber: next }));
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -141,6 +206,17 @@ const SeedUseForm = () => {
       const selectedSeed = seeds.find(seed => seed.id === formData.seedId);
       const selectedField = fields.find(field => field.id === formData.fieldId);
       
+      if (formData.pestStatus === 'あり' && !formData.pestDetail.trim()) {
+        setError('病害虫の発生が「あり」の場合は、病害虫名・症状を入力してください。');
+        setLoading(false);
+        return;
+      }
+      if (formData.pestStatus === 'あり' && !formData.pestAction.trim()) {
+        setError('病害虫の発生が「あり」の場合は、とった対応を入力してください。');
+        setLoading(false);
+        return;
+      }
+
       const seedUseData = {
         date: new Date(formData.date),
         seedId: formData.seedId,
@@ -151,6 +227,11 @@ const SeedUseForm = () => {
         amount: formData.amount ? Number(formData.amount) : null,
         unit: formData.unit || '粒',
         method: formData.method,
+        lotNumber: (formData.lotNumber || '').trim(),
+        // 育苗時の病害虫モニタリング（FV-Smart 26.03）
+        pestStatus: formData.pestStatus || 'なし',
+        pestDetail: formData.pestStatus === 'あり' ? formData.pestDetail : '',
+        pestAction: formData.pestStatus === 'あり' ? formData.pestAction : '',
         notes: formData.notes,
         updatedAt: serverTimestamp()
       };
@@ -355,6 +436,213 @@ const SeedUseForm = () => {
           </select>
         </div>
         
+        {/* ロットID。播種で採番し、定植・収穫へ引き継ぐ背番号 */}
+        {/* 方法によらず常に表示する。作業日誌から自動作成された記録は
+            方法が「その他」になるため、条件を絞ると編集できなくなる。 */}
+        <div className="mb-6 bg-blue-50 border border-blue-200 rounded p-4">
+            {!transplanting ? (
+              <>
+                <label className="block text-gray-700 text-sm font-bold mb-2" htmlFor="lotNumber">
+                  ロットID
+                </label>
+                <p className="text-xs text-gray-600 mb-2">
+                  この記録に背番号を付けます。定植・収穫・出荷まで引き継ぐことで、
+                  出荷先から播種までさかのぼれるようになります。
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    className="shadow appearance-none border rounded flex-1 py-2 px-3 text-gray-700"
+                    id="lotNumber"
+                    type="text"
+                    name="lotNumber"
+                    value={formData.lotNumber}
+                    onChange={handleChange}
+                    placeholder={`例: ${lotPrefix(formData.date) || 'R8.'}01`}
+                  />
+                  <button
+                    type="button"
+                    onClick={suggestLotNumber}
+                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm whitespace-nowrap"
+                  >
+                    自動採番
+                  </button>
+                </div>
+                <p className="text-xs text-gray-500 mt-1">
+                  「自動採番」を押すと、作業日の年（令和）とその年の通し番号から
+                  {lotPrefix(formData.date) || 'R8.'}01 の形で付けます。手で書き換えることもできます。
+                </p>
+
+                {sowingLots.length > 0 && (
+                  <div className="mt-3">
+                    <label className="block text-xs text-gray-600 mb-1">
+                      既存のロットから選ぶ（同じロットの続きを記録する場合）
+                    </label>
+                    <select
+                      className="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 text-sm"
+                      value={recentLots.some((u) => u.lotNumber === formData.lotNumber) ? formData.lotNumber : ''}
+                      onChange={(e) => {
+                        if (!e.target.value) return;
+                        setFormData({ ...formData, lotNumber: e.target.value });
+                      }}
+                    >
+                      <option value="">選択してください</option>
+                      {recentLots.map((u) => (
+                        <option key={u.id} value={u.lotNumber}>{lotLabel(u)}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <label className="block text-gray-700 text-sm font-bold mb-2" htmlFor="lotNumber">
+                  定植するロット
+                </label>
+                <p className="text-xs text-gray-600 mb-2">
+                  どの播種ロットを定植したのかを選びます。新しく採番はしません。
+                  新しい順に直近{RECENT_LOT_COUNT}件を表示し、それ以前は「その他」からたどれます。
+                </p>
+                {/* 新しい順に直近20件。それ以前は「その他」を選ぶと出す。
+                    ロットが増えても選択肢が長くなりすぎないようにする。 */}
+                <select
+                  className="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 mb-2"
+                  value={
+                    olderOpen
+                      ? OLDER_LOTS
+                      : recentLots.some((u) => u.lotNumber === formData.lotNumber)
+                      ? formData.lotNumber
+                      : ''
+                  }
+                  onChange={(e) => {
+                    if (e.target.value === OLDER_LOTS) {
+                      setShowOlderLots(true);
+                      return;
+                    }
+                    setShowOlderLots(false);
+                    setFormData({ ...formData, lotNumber: e.target.value });
+                  }}
+                >
+                  <option value="">選択してください</option>
+                  {recentLots.map((u) => (
+                    <option key={u.id} value={u.lotNumber}>{lotLabel(u)}</option>
+                  ))}
+                  {olderLots.length > 0 && (
+                    <option value={OLDER_LOTS}>
+                      その他（それ以前のロット {olderLots.length}件）…
+                    </option>
+                  )}
+                </select>
+
+                {olderOpen && olderLots.length > 0 && (
+                  <div className="mb-2">
+                    <label className="block text-xs text-gray-600 mb-1">
+                      それ以前のロット（新しい順）
+                    </label>
+                    <select
+                      className="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700"
+                      value={selectedIsOlder ? formData.lotNumber : ''}
+                      onChange={(e) => setFormData({ ...formData, lotNumber: e.target.value })}
+                    >
+                      <option value="">選択してください</option>
+                      {olderLots.map((u) => (
+                        <option key={u.id} value={u.lotNumber}>{lotLabel(u)}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => { setShowOlderLots(false); setFormData({ ...formData, lotNumber: '' }); }}
+                      className="text-xs text-blue-600 hover:text-blue-800 underline mt-1"
+                    >
+                      直近のロットから選び直す
+                    </button>
+                  </div>
+                )}
+                <input
+                  className="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700"
+                  id="lotNumber"
+                  type="text"
+                  name="lotNumber"
+                  value={formData.lotNumber}
+                  onChange={handleChange}
+                  placeholder="一覧にない場合は直接入力（例: R8.01）"
+                />
+                {sowingLots.length === 0 && (
+                  <p className="text-xs text-amber-700 mt-1">
+                    ロットIDの付いた記録がまだありません。直接入力するか、
+                    先に播種の記録へロットIDを登録してください。
+                  </p>
+                )}
+              </>
+            )}
+        </div>
+
+        {/* 病害虫のモニタリング記録。
+            育苗した種苗について「見て、どうだったか」を残さないと、
+            記録から発生の有無が読み取れない（FV-Smart 26.03）。 */}
+        <div className="mb-6 bg-amber-50 border border-amber-200 rounded p-4">
+          <label className="block text-gray-700 text-sm font-bold mb-2">
+            病害虫の発生 <span className="text-red-500">*</span>
+          </label>
+          <p className="text-xs text-gray-600 mb-3">
+            苗の状態を確認した結果を記録します。「なし」も確認した証拠になります。
+          </p>
+          <div className="flex gap-2 mb-3">
+            {['なし', 'あり'].map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setFormData({ ...formData, pestStatus: v })}
+                className={`flex-1 py-3 rounded border-2 font-medium ${
+                  formData.pestStatus === v
+                    ? v === 'あり'
+                      ? 'border-red-500 bg-red-50 text-red-800'
+                      : 'border-green-600 bg-green-50 text-green-800'
+                    : 'border-gray-200 bg-white text-gray-600'
+                }`}
+              >
+                {v === 'あり' ? '⚠️ あり' : '⭕ なし'}
+              </button>
+            ))}
+          </div>
+
+          {formData.pestStatus === 'あり' && (
+            <div className="space-y-3">
+              <div>
+                <label className="block text-gray-700 text-sm font-bold mb-1" htmlFor="pestDetail">
+                  病害虫名・症状 <span className="text-red-500">*</span>
+                </label>
+                <input
+                  className="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700"
+                  id="pestDetail"
+                  type="text"
+                  name="pestDetail"
+                  value={formData.pestDetail}
+                  onChange={handleChange}
+                  placeholder="例: アブラムシを数株で確認"
+                />
+              </div>
+              <div>
+                <label className="block text-gray-700 text-sm font-bold mb-1" htmlFor="pestAction">
+                  とった対応 <span className="text-red-500">*</span>
+                </label>
+                <input
+                  className="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700"
+                  id="pestAction"
+                  type="text"
+                  name="pestAction"
+                  value={formData.pestAction}
+                  onChange={handleChange}
+                  placeholder="例: 該当株を抜き取り処分し、以後毎日観察"
+                />
+              </div>
+              <p className="text-xs text-amber-800">
+                発生を見つけたこと自体は不適合ではありません。見つけて対応した記録がある方が、
+                管理が機能している証拠になります。
+              </p>
+            </div>
+          )}
+        </div>
+
         <div className="mb-6">
           <label className="block text-gray-700 text-sm font-bold mb-2" htmlFor="notes">
             備考

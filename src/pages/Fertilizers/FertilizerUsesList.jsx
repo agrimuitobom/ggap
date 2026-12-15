@@ -1,26 +1,72 @@
 // src/pages/Fertilizers/FertilizerUsesList.jsx
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { collection, query, where, orderBy, getDocs, deleteDoc, doc } from 'firebase/firestore';
+import { collection, query, where, orderBy, getDocs } from 'firebase/firestore';
 import { db } from '../../services/firebase';
+import { moveToTrash } from '../../services/trashService';
+import { useAuth } from '../../contexts/AuthContext';
 import { useOrganization } from '../../contexts/OrganizationContext';
 import { firestoreLogger } from '../../utils/logger';
+import { usePeriod } from '../../hooks/usePeriod';
+import { periodWhere } from '../../utils/periodQuery';
+import PeriodSelect from '../../components/common/PeriodSelect';
+import toast from 'react-hot-toast';
+import { findRecordsWithWrongApplier, repairAppliers } from '../../services/applierRepairService';
 
 const FertilizerUsesList = () => {
   const navigate = useNavigate();
   const { currentOrganization } = useOrganization();
+  // 表示期間（全件を毎回読まないように、既定は直近3か月）
+  const [period, setPeriod] = usePeriod('fertilizerUses');
+  const { userProfile } = useAuth();
   const [fertilizerUses, setFertilizerUses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [deleteConfirm, setDeleteConfirm] = useState(null);
+  // 作業者が組織名のままになっている記録の件数
+  const [wrongApplierCount, setWrongApplierCount] = useState(0);
+  const [repairing, setRepairing] = useState(false);
 
   useEffect(() => {
     if (currentOrganization) {
       fetchFertilizerUses();
+      checkAppliers();
     }
-    // 依存配列のキーが変わったときだけ再取得する（取得関数は毎回作り直されるため含めない）
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentOrganization]);
+  }, [currentOrganization, period]);
+
+  const checkAppliers = async () => {
+    if (!currentOrganization) return;
+    try {
+      const { items } = await findRecordsWithWrongApplier(
+        currentOrganization.id,
+        currentOrganization.name
+      );
+      setWrongApplierCount(items.length);
+    } catch (err) {
+      firestoreLogger.error('施用者の点検に失敗しました', { organizationId: currentOrganization?.id }, err);
+    }
+  };
+
+  const handleRepairAppliers = async () => {
+    if (!window.confirm(
+      `${wrongApplierCount}件の記録の作業者を、作業日誌の担当者に置き換えます。よろしいですか？`
+    )) {
+      return;
+    }
+    try {
+      setRepairing(true);
+      const count = await repairAppliers(currentOrganization.id, currentOrganization.name);
+      toast.success(`${count}件の作業者を修正しました`);
+      await fetchFertilizerUses();
+      await checkAppliers();
+    } catch (err) {
+      firestoreLogger.error('施用者の修正に失敗しました', { organizationId: currentOrganization?.id }, err);
+      toast.error('修正中にエラーが発生しました');
+    } finally {
+      setRepairing(false);
+    }
+  };
 
   const fetchFertilizerUses = async () => {
     if (!currentOrganization) return;
@@ -35,6 +81,7 @@ const FertilizerUsesList = () => {
       const q = query(
         collection(db, 'fertilizerUses'),
         where('organizationId', '==', currentOrganization.id),
+        ...periodWhere('date', period),
         orderBy('date', 'desc')
       );
       const querySnapshot = await getDocs(q);
@@ -72,7 +119,7 @@ const FertilizerUsesList = () => {
     }
 
     try {
-      await deleteDoc(doc(db, 'fertilizerUses', id));
+      await moveToTrash('fertilizerUses', id, currentOrganization.id, userProfile?.name);
       setFertilizerUses(fertilizerUses.filter(use => use.id !== id));
       setDeleteConfirm(null);
     } catch (err) {
@@ -108,6 +155,30 @@ const FertilizerUsesList = () => {
         </Link>
       </div>
       
+      {/* 作業日誌から自動作成した記録の施用者が組織名になっていた分を直す */}
+      {wrongApplierCount > 0 && (
+        <div className="bg-amber-50 border-2 border-amber-300 rounded p-3 mb-4">
+          <p className="font-bold text-amber-900 mb-1">
+            ⚠️ 作業者が組織名のままの記録が{wrongApplierCount}件あります
+          </p>
+          <p className="text-sm text-amber-900 mb-3">
+            作業日誌から自動作成された施肥・農薬使用記録に、施用者として組織名が
+            入っていました。審査では「誰が施用したか」を問われるため、
+            作業日誌の担当者に置き換えます。
+          </p>
+          <button
+            type="button"
+            onClick={handleRepairAppliers}
+            disabled={repairing}
+            className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded text-sm disabled:bg-gray-300"
+          >
+            {repairing ? '修正中...' : '担当者名に修正する'}
+          </button>
+        </div>
+      )}
+
+      <PeriodSelect value={period} onChange={setPeriod} className="mb-4" />
+
       {error && (
         <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 mb-4 rounded">
           {error}
@@ -138,7 +209,7 @@ const FertilizerUsesList = () => {
                   onClick={() => navigate(`/fertilizer-uses/edit/${use.id}`)}
                   className="border-t border-gray-200 hover:bg-gray-50 cursor-pointer">
                     <td className="px-4 py-3 text-sm text-gray-900 border-b">{use.date?.toLocaleDateString() || '-'}</td>
-                    <td className="px-4 py-3 text-sm text-gray-900 border-b">{use.fertilizerName || '-'}</td>
+                    <td className="px-4 py-3 text-sm text-gray-900 border-b">{use.fertilizerName || (use.sourceType === '母液' ? '母液から施用' : '-')}</td>
                     <td className="px-4 py-3 text-sm text-gray-900 border-b">{use.fieldName || '-'}</td>
                     <td className="px-4 py-3 text-sm text-gray-900 border-b">{use.amount ? `${use.amount} ${use.unit}` : '-'}</td>
                     <td className="px-4 py-3 text-sm text-gray-900 border-b">{use.method || '-'}</td>
@@ -189,7 +260,9 @@ const FertilizerUsesList = () => {
               <div key={use.id} className="mobile-card">
                 <div className="flex justify-between items-start mb-3">
                   <div>
-                    <h3 className="font-semibold text-lg text-gray-900">{use.fertilizerName || '-'}</h3>
+                    <h3 className="font-semibold text-lg text-gray-900">
+                      {use.fertilizerName || (use.sourceType === '母液' ? '母液から施用' : '-')}
+                    </h3>
                     <p className="text-sm text-gray-600">{use.date?.toLocaleDateString() || '-'}</p>
                   </div>
                   <span className="text-sm bg-green-100 text-green-800 px-2 py-1 rounded">

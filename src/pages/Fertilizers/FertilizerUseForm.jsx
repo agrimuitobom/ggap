@@ -1,13 +1,16 @@
 // src/pages/Fertilizers/FertilizerUseForm.jsx
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useParams, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useParams, useLocation } from 'react-router-dom';
 import { addDoc, updateDoc, doc, getDoc, collection, query, getDocs, serverTimestamp, where } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import VoiceFillPanel from '../../components/WorkLog/VoiceFillPanel';
 import { applyVoiceResultTo } from '../../utils/voiceWorkLog';
 import { useOrganization } from '../../contexts/OrganizationContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { getLastFertilizerUse } from '../../services/lastUseService';
 import { firestoreLogger } from '../../utils/logger';
+import { AMOUNT_BASES } from '../../services/fertilizerCalc';
+import { getStockSolutions, stockSolutionLabel, findActiveSolution } from '../../services/stockSolutionService';
 import toast from 'react-hot-toast';
 
 // 音声入力（AI解析）の結果を、このフォームの項目へ対応づける
@@ -21,7 +24,11 @@ const FertilizerUseForm = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { currentOrganization } = useOrganization();
+  const { userProfile } = useAuth();
   const [fertilizers, setFertilizers] = useState([]);
+  const [stockSolutions, setStockSolutions] = useState([]);
+  // 編集画面で「元は何を記録したのか」を見失わないよう、読み込んだ内容を残す
+  const [originalRecord, setOriginalRecord] = useState(null);
   const [fields, setFields] = useState([]);
   const [formData, setFormData] = useState({
     date: new Date().toISOString().split('T')[0],
@@ -29,6 +36,10 @@ const FertilizerUseForm = () => {
     fieldId: '',
     amount: '',
     unit: 'kg',
+    amountBasis: '原液',
+    dilutionRatio: '',
+    sourceType: '肥料',
+    stockSolutionId: '',
     method: '',
     notes: ''
   });
@@ -71,6 +82,9 @@ const FertilizerUseForm = () => {
         });
         setFertilizers(fertilizersList);
 
+        // 母液（原液タンク）の調製記録
+        setStockSolutions(await getStockSolutions(currentOrganization.id));
+
         // 圃場データを取得
         const fieldsQuery = query(
           collection(db, 'fields'),
@@ -93,12 +107,17 @@ const FertilizerUseForm = () => {
           
           if (docSnap.exists()) {
             const data = docSnap.data();
+            setOriginalRecord(data);
             setFormData({
               date: data.date?.toDate().toISOString().split('T')[0] || new Date().toISOString().split('T')[0],
               fertilizerId: data.fertilizerId || '',
               fieldId: data.fieldId || '',
               amount: data.amount?.toString() || '',
               unit: data.unit || 'kg',
+              amountBasis: data.amountBasis || '原液',
+              dilutionRatio: data.dilutionRatio?.toString() || '',
+              sourceType: data.sourceType || '肥料',
+              stockSolutionId: data.stockSolutionId || '',
               method: data.method || '',
               notes: data.notes || ''
             });
@@ -121,6 +140,29 @@ const FertilizerUseForm = () => {
 
     fetchData();
   }, [id, isEditMode, navigate, currentOrganization]);
+
+  // その日に使用中のはずの母液（調製日がその日以前で最も新しいもの）
+  const activeSolution = findActiveSolution(stockSolutions, formData.date);
+
+  // 母液モードに切り替えたとき、使用中の母液を自動で選んでおく
+  useEffect(() => {
+    if (formData.sourceType !== '母液' || formData.stockSolutionId || !activeSolution) return;
+    setFormData(prev => ({
+      ...prev,
+      stockSolutionId: activeSolution.id,
+      unit: prev.unit === 'ml' ? 'ml' : 'L'
+    }));
+  }, [formData.sourceType, formData.stockSolutionId, activeSolution]);
+
+  const selectedSolution = stockSolutions.find(s => s.id === formData.stockSolutionId);
+  const selectedFertilizer = fertilizers.find(f => f.id === formData.fertilizerId);
+  const remainingText = selectedSolution
+    ? `この母液の調製量は ${selectedSolution.totalVolume}L です。残量は母液（原液）調製記録の画面で確認できます。`
+    : '';
+
+  // 記録では母液を指しているのに、その母液が見つからない場合
+  const missingSolution =
+    formData.sourceType === '母液' && formData.stockSolutionId && !selectedSolution;
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -161,18 +203,35 @@ const FertilizerUseForm = () => {
     
     try {
       // 選択された肥料と圃場の名前を取得
-      const selectedFertilizer = fertilizers.find(fertilizer => fertilizer.id === formData.fertilizerId);
+      const fertilizerForSave = fertilizers.find(fertilizer => fertilizer.id === formData.fertilizerId);
       const selectedField = fields.find(field => field.id === formData.fieldId);
       
       const fertilizerUseData = {
         date: new Date(formData.date),
         fertilizerId: formData.fertilizerId,
-        fertilizerName: selectedFertilizer ? selectedFertilizer.name : '',
+        // 母液から施用した場合は肥料を選ばないため、一覧で空欄にならないよう
+        // 母液の名称を肥料名として残す
+        fertilizerName:
+          formData.sourceType === '母液'
+            ? `母液：${stockSolutions.find(s => s.id === formData.stockSolutionId)?.name || ''}`
+            : (fertilizerForSave ? fertilizerForSave.name : ''),
+        // 誰が施用したかは審査で必ず問われる。記録した人を既定で残す
+        appliedByName: userProfile?.name || '',
         fieldId: formData.fieldId,
         fieldName: selectedField?.name || '',
         organizationId: currentOrganization.id,
         amount: formData.amount ? Number(formData.amount) : null,
         unit: formData.unit,
+        // 液肥を希釈して使う場合、入力した量が原液か希釈後かで成分量が変わる
+        amountBasis: formData.amountBasis || '原液',
+        // 母液をそのまま投入した場合は倍率を持たせない（＝1倍として計算される）
+        dilutionRatio:
+          formData.amountBasis === '希釈後' && formData.dilutionRatio
+            ? Number(formData.dilutionRatio)
+            : null,
+        // 母液を希釈して施用した場合、成分量は母液の調製記録からさかのぼって計算する
+        sourceType: formData.sourceType || '肥料',
+        stockSolutionId: formData.sourceType === '母液' ? formData.stockSolutionId : '',
         method: formData.method,
         notes: formData.notes,
         updatedAt: serverTimestamp()
@@ -267,29 +326,158 @@ const FertilizerUseForm = () => {
           />
         </div>
         
-        <div className="mobile-form-field">
-          <label className="mobile-form-label" htmlFor="fertilizerId">
-            肥料 *
-          </label>
-          <select
-            className="mobile-select w-full"
-            id="fertilizerId"
-            name="fertilizerId"
-            value={formData.fertilizerId}
-            onChange={handleChange}
-            required
-          >
-            <option value="">肥料を選択してください</option>
-            {fertilizers.map(fertilizer => (
-              <option key={fertilizer.id} value={fertilizer.id}>{fertilizer.name}</option>
-            ))}
-          </select>
-          {fertilizers.length === 0 && (
-            <p className="text-red-500 text-xs mt-1">
-              肥料が登録されていません。先に肥料を登録してください。
+        {/* 編集中に「元は何を記録したのか」が分かるようにする */}
+        {isEditMode && originalRecord && (
+          <div className="mobile-form-field bg-gray-50 border border-gray-200 rounded p-3">
+            <p className="text-xs text-gray-500 mb-1">この記録に保存されている内容</p>
+            <p className="text-sm text-gray-800">
+              {originalRecord.date?.toDate
+                ? originalRecord.date.toDate().toLocaleDateString('ja-JP')
+                : ''}
+              　{originalRecord.fieldName || '圃場なし'}
             </p>
-          )}
+            <p className="text-sm font-bold text-gray-900">
+              {originalRecord.sourceType === '母液'
+                ? `母液：${stockSolutions.find(s => s.id === originalRecord.stockSolutionId)?.name || '（記録された母液が見つかりません）'}`
+                : `肥料：${originalRecord.fertilizerName || '（記録なし）'}`}
+              {originalRecord.amount != null && ` ／ ${originalRecord.amount}${originalRecord.unit || ''}`}
+              {originalRecord.dilutionRatio ? ` ／ ${originalRecord.dilutionRatio}倍希釈` : ''}
+            </p>
+            {originalRecord.method && (
+              <p className="text-sm text-gray-600">{originalRecord.method}</p>
+            )}
+          </div>
+        )}
+
+        {/* 母液（原液タンク）を希釈して使う場合は、肥料ではなく母液を選ぶ */}
+        <div className="mobile-form-field">
+          <label className="mobile-form-label">施用したもの *</label>
+          <div className="flex gap-2">
+            {['肥料', '母液'].map((type) => (
+              <button
+                key={type}
+                type="button"
+                onClick={() => setFormData(prev => ({ ...prev, sourceType: type }))}
+                className={`flex-1 py-3 rounded border-2 text-sm font-medium ${
+                  formData.sourceType === type
+                    ? 'border-green-600 bg-green-50 text-green-800'
+                    : 'border-gray-200 text-gray-600'
+                }`}
+              >
+                {type === '肥料' ? '肥料を直接施用' : '母液を希釈して施用'}
+              </button>
+            ))}
+          </div>
         </div>
+
+        {formData.sourceType === '母液' ? (
+          <div className="mobile-form-field">
+            <label className="mobile-form-label" htmlFor="stockSolutionId">
+              母液 *
+            </label>
+            <select
+              className="mobile-select w-full"
+              id="stockSolutionId"
+              name="stockSolutionId"
+              value={formData.stockSolutionId}
+              onChange={(e) => {
+                const sol = stockSolutions.find(s => s.id === e.target.value);
+                setFormData(prev => ({
+                  ...prev,
+                  stockSolutionId: e.target.value,
+                  unit: prev.unit === 'ml' ? 'ml' : 'L',
+                  dilutionRatio: prev.dilutionRatio || (sol?.defaultDilutionRatio?.toString() || '')
+                }));
+              }}
+              required
+            >
+              <option value="">母液を選択してください</option>
+              {stockSolutions.map(s => (
+                <option key={s.id} value={s.id}>{stockSolutionLabel(s)}</option>
+              ))}
+            </select>
+            {activeSolution && formData.stockSolutionId === activeSolution.id && (
+              <p className="text-xs text-green-700 mt-1">
+                この日に使用中の母液を自動で選びました。違う場合は変更してください。
+              </p>
+            )}
+
+            {missingSolution && (
+              <p className="text-xs text-red-700 mt-1">
+                この記録が指している母液が見つかりません（削除された可能性があります）。
+                正しい母液を選び直してください。
+              </p>
+            )}
+
+            {/* 「この母液って何が入ってるんだっけ？」に答える */}
+            {selectedSolution && (
+              <div className="mt-2 bg-gray-50 border border-gray-200 rounded p-2 text-xs text-gray-700">
+                <p className="font-bold mb-1">
+                  {selectedSolution.preparedDate} 調製 ／ 全量 {selectedSolution.totalVolume}L
+                </p>
+                <ul>
+                  {(selectedSolution.ingredients || []).map((ing, i) => (
+                    <li key={i}>・{ing.fertilizerName} {ing.amount}{ing.unit}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {stockSolutions.length === 0 ? (
+              <p className="text-red-500 text-xs mt-1">
+                母液の調製記録がありません。先に
+                <Link to="/stock-solutions" className="underline mx-1">母液の調製記録</Link>
+                を登録してください。
+              </p>
+            ) : (
+              <p className="text-xs text-gray-500 mt-1">
+                使用量には<strong>希釈後に散布した量</strong>を入力してください。
+                母液の調製記録から、肥料製品の使用量と成分量を計算します。
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="mobile-form-field">
+            <label className="mobile-form-label" htmlFor="fertilizerId">
+              肥料 *
+            </label>
+            <select
+              className="mobile-select w-full"
+              id="fertilizerId"
+              name="fertilizerId"
+              value={formData.fertilizerId}
+              onChange={handleChange}
+              required
+            >
+              <option value="">肥料を選択してください</option>
+              {fertilizers.map(fertilizer => (
+                <option key={fertilizer.id} value={fertilizer.id}>{fertilizer.name}</option>
+              ))}
+            </select>
+            {fertilizers.length === 0 && (
+              <p className="text-red-500 text-xs mt-1">
+                肥料が登録されていません。先に肥料を登録してください。
+              </p>
+            )}
+
+            {/* 「この肥料って何だっけ？」に答える */}
+            {selectedFertilizer && (
+              <div className="mt-2 bg-gray-50 border border-gray-200 rounded p-2 text-xs text-gray-700">
+                <p>
+                  {selectedFertilizer.manufacturer && `${selectedFertilizer.manufacturer}　`}
+                  {selectedFertilizer.type || '区分なし'}
+                  {selectedFertilizer.formType && `／${selectedFertilizer.formType}`}
+                </p>
+                <p>
+                  成分 N{selectedFertilizer.nitrogenContent ?? 0}
+                  －P{selectedFertilizer.phosphorusContent ?? 0}
+                  －K{selectedFertilizer.potassiumContent ?? 0}
+                  {selectedFertilizer.density ? `　比重 ${selectedFertilizer.density}kg/L` : ''}
+                </p>
+                {selectedFertilizer.notes && <p className="text-gray-500">{selectedFertilizer.notes}</p>}
+              </div>
+            )}
+          </div>
+        )}
         
         <div className="mobile-form-field">
           <label className="mobile-form-label" htmlFor="fieldId">
@@ -347,6 +535,113 @@ const FertilizerUseForm = () => {
               <option value="その他">その他</option>
             </select>
           </div>
+
+          {/* 液肥を希釈して使う場合、入力した数値が何を指すかで成分量が変わる */}
+          {formData.sourceType === '母液' ? (
+            <div className="mt-3 bg-blue-50 border border-blue-200 rounded p-3">
+              <p className="text-sm font-bold text-blue-900 mb-2">入力した量は？</p>
+              <div className="space-y-2">
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="amountBasis"
+                    value="原液"
+                    checked={formData.amountBasis !== '希釈後'}
+                    onChange={() => setFormData(prev => ({ ...prev, amountBasis: '原液', dilutionRatio: '' }))}
+                    className="h-4 w-4 mt-1"
+                  />
+                  <span>
+                    <strong>母液そのものの量</strong>（タンクに入れた母液が◯L）
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="amountBasis"
+                    value="希釈後"
+                    checked={formData.amountBasis === '希釈後'}
+                    onChange={() => setFormData(prev => ({ ...prev, amountBasis: '希釈後' }))}
+                    className="h-4 w-4 mt-1"
+                  />
+                  <span>
+                    <strong>希釈後の液の量</strong>（薄めた液を◯L散布した）
+                  </span>
+                </label>
+              </div>
+
+              {formData.amountBasis === '希釈後' && (
+                <div className="mt-3">
+                  <label className="block text-sm font-bold text-blue-900 mb-1" htmlFor="dilutionRatioStock">
+                    希釈倍率 *
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      className="mobile-input w-32"
+                      id="dilutionRatioStock"
+                      type="number"
+                      name="dilutionRatio"
+                      value={formData.dilutionRatio}
+                      onChange={handleChange}
+                      step="1"
+                      min="1"
+                      placeholder="例: 100"
+                      required
+                    />
+                    <span className="text-sm text-blue-900">倍</span>
+                  </div>
+                </div>
+              )}
+
+              {remainingText && (
+                <p className="text-xs text-blue-800 mt-2">{remainingText}</p>
+              )}
+            </div>
+          ) : (formData.unit === 'L' || formData.unit === 'ml') && (
+            <div className="mt-3 bg-blue-50 border border-blue-200 rounded p-3">
+              <p className="text-sm font-bold text-blue-900 mb-2">入力した量は？</p>
+              <div className="space-y-2">
+                {AMOUNT_BASES.map((basis) => (
+                  <label key={basis.value} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name="amountBasis"
+                      value={basis.value}
+                      checked={formData.amountBasis === basis.value}
+                      onChange={handleChange}
+                      className="h-4 w-4"
+                    />
+                    {basis.label}
+                  </label>
+                ))}
+              </div>
+
+              {formData.amountBasis === '希釈後' && (
+                <div className="mt-3">
+                  <label className="block text-sm text-blue-900 mb-1" htmlFor="dilutionRatio">
+                    希釈倍率 *
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      className="mobile-input w-32"
+                      id="dilutionRatio"
+                      type="number"
+                      name="dilutionRatio"
+                      value={formData.dilutionRatio}
+                      onChange={handleChange}
+                      step="1"
+                      min="1"
+                      placeholder="例: 100"
+                    />
+                    <span className="text-sm text-blue-900">倍</span>
+                  </div>
+                  <p className="text-xs text-blue-800 mt-1">
+                    成分量は「原液量 × 比重 × 保証成分%」で計算します。
+                    希釈後の量で入力する場合は、倍率で割って原液量を求めます。
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
         </div>
         
         <div className="mobile-form-field">

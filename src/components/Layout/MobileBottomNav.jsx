@@ -6,14 +6,10 @@ import { ICON_PATHS } from './navigation';
 // match: この接頭辞で始まるパスにいるとき、そのタブを選択中として表示する
 const NAV_ITEMS = [
   { path: '/', label: 'ホーム', icon: 'home', match: [] },
-  { path: '/work-logs', label: '作業', icon: 'worklog', match: ['/work-logs', '/cleaning', '/nutrient-logs'] },
-  { path: '/harvests', label: '収穫', icon: 'harvest', match: ['/harvests', '/shipments'] },
-  {
-    path: '/fertilizers',
-    label: '資材',
-    icon: 'materials',
-    match: ['/fertilizers', '/fertilizer-uses', '/pesticides', '/pesticide-uses', '/material-disposals']
-  }
+  { path: '/work-logs', label: '作業', icon: 'worklog', match: ['/work-logs', '/cleaning'] },
+  // 資材の登録は年に数回だが、EC・pHの測定は毎日行うため「資材」ではなく「養液」を置く
+  { path: '/nutrient-logs', label: '養液', icon: 'nutrient', match: ['/nutrient-logs', '/stock-solutions'] },
+  { path: '/harvests', label: '収穫', icon: 'harvest', match: ['/harvests', '/shipments'] }
 ];
 
 const isActive = (item, pathname) =>

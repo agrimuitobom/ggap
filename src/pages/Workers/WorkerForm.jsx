@@ -1,5 +1,5 @@
 // src/pages/Workers/WorkerForm.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { collection, addDoc, updateDoc, doc, getDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../services/firebase';
@@ -15,6 +15,7 @@ const WorkerForm = () => {
   const { currentOrganization } = useOrganization();
   const [formData, setFormData] = useState({
     name: '',
+    nameKana: '',
     email: '',
     phone: '',
     role: '',
@@ -48,15 +49,7 @@ const WorkerForm = () => {
     '退職'
   ];
 
-  useEffect(() => {
-    if (isEditMode && currentUser) {
-      fetchWorkerData();
-    }
-    // 依存配列のキーが変わったときだけ再取得する（取得関数は毎回作り直されるため含めない）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, isEditMode, currentUser]);
-
-  const fetchWorkerData = async () => {
+  const fetchWorkerData = useCallback(async () => {
     try {
       setFetchLoading(true);
       const docRef = doc(db, 'workers', id);
@@ -66,6 +59,7 @@ const WorkerForm = () => {
         const data = docSnap.data();
         setFormData({
           name: data.name || '',
+          nameKana: data.nameKana || '',
           email: data.email || '',
           phone: data.phone || '',
           role: data.role || '',
@@ -89,7 +83,13 @@ const WorkerForm = () => {
     } finally {
       setFetchLoading(false);
     }
-  };
+  }, [id, navigate]);
+
+  useEffect(() => {
+    if (isEditMode && currentUser) {
+      fetchWorkerData();
+    }
+  }, [id, isEditMode, currentUser, fetchWorkerData]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -196,6 +196,25 @@ const WorkerForm = () => {
                 required
                 placeholder="山田 太郎"
               />
+            </div>
+
+            {/* 漢字だけでは五十音順に並べられないため、ふりがなで並び順を決める */}
+            <div className="mb-4">
+              <label className="block text-gray-700 text-sm font-bold mb-2" htmlFor="nameKana">
+                ふりがな
+              </label>
+              <input
+                className="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
+                id="nameKana"
+                type="text"
+                name="nameKana"
+                value={formData.nameKana}
+                onChange={handleChange}
+                placeholder="やまだ たろう"
+              />
+              <p className="text-xs text-gray-500 mt-1">
+                入力すると、一覧を名簿どおりの五十音順に並べられます。
+              </p>
             </div>
 
             <div className="mb-4">
