@@ -18,6 +18,7 @@ import {
 } from '../../services/trainingItemService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const emptyForm = { code: '', title: '', frequency: '実習の都度', description: '' };
 
@@ -102,7 +103,7 @@ const TrainingItemsManager = () => {
   };
 
   const handleDelete = async (item) => {
-    if (!window.confirm(`「${item.title}」を削除しますか？\n過去の実施記録は残ります。`)) return;
+    if (!await confirmDialog(`「${item.title}」を削除しますか？\n過去の実施記録は残ります。`)) return;
     try {
       await deleteTrainingItem(item.id, currentOrganization.id, userProfile?.name);
       toast.success('削除しました');

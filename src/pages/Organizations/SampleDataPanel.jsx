@@ -7,6 +7,7 @@ import { useOrganization } from '../../contexts/OrganizationContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { getSampleDataStatus, insertSampleData, deleteSampleData } from '../../services/sampleDataService';
 import { firestoreLogger } from '../../utils/logger';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const SampleDataPanel = () => {
   const { currentOrganization } = useOrganization();
@@ -27,7 +28,7 @@ const SampleDataPanel = () => {
       const warning = realFieldCount > 0
         ? `\n\n⚠️ この組織には既に圃場が${realFieldCount}件登録されています。本番の記録にサンプルが混ざります。審査用の組織に切り替えてから実行することをおすすめします。`
         : '';
-      if (!window.confirm(`「${orgName}」にサンプルデータ（過去6か月分の記録）を入れます。よろしいですか？${warning}`)) {
+      if (!await confirmDialog(`「${orgName}」にサンプルデータ（過去6か月分の記録）を入れます。よろしいですか？${warning}`)) {
         return;
       }
       const count = await insertSampleData(currentOrganization.id, userProfile?.name || '');
@@ -42,7 +43,7 @@ const SampleDataPanel = () => {
 
   const handleDelete = async () => {
     if (!currentOrganization || busy) return;
-    if (!window.confirm(`「${orgName}」のサンプルデータをすべて削除します。自分で入力した記録は残ります。よろしいですか？`)) {
+    if (!await confirmDialog(`「${orgName}」のサンプルデータをすべて削除します。自分で入力した記録は残ります。よろしいですか？`)) {
       return;
     }
     setBusy('delete');

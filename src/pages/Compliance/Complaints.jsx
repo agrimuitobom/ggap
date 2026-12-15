@@ -10,6 +10,7 @@ import { useOrganization } from '../../contexts/OrganizationContext';
 import VoiceInput from '../../components/common/VoiceInput';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const COMPLAINT_SOURCES = ['出荷先・取引先', '消費者', '学校内', 'その他'];
 const COMPLAINT_TYPES = ['品質', '異物混入', '数量・納期', '表示', 'その他'];
@@ -143,7 +144,7 @@ const Complaints = () => {
   };
 
   const handleDelete = async (collectionName, id) => {
-    if (!window.confirm('この記録を削除しますか？')) return;
+    if (!await confirmDialog('この記録を削除しますか？')) return;
     try {
       await deleteDoc(doc(db, collectionName, id));
       await load();

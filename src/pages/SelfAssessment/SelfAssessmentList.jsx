@@ -12,6 +12,7 @@ import {
 } from '../../services/selfAssessmentService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const SelfAssessmentList = () => {
   const navigate = useNavigate();
@@ -56,7 +57,7 @@ const SelfAssessmentList = () => {
   const handleDelete = async (e, id, title) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!window.confirm(`「${title}」を削除しますか？`)) return;
+    if (!await confirmDialog(`「${title}」を削除しますか？`)) return;
     try {
       await deleteSelfAssessment(id, currentOrganization.id, userProfile?.name);
       setAssessments((prev) => prev.filter((a) => a.id !== id));

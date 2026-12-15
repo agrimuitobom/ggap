@@ -12,6 +12,7 @@ import {
 } from '../../services/cleaningService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const emptyForm = { name: '', frequencyLabel: '毎日', weekdays: [] };
 
@@ -91,7 +92,7 @@ const CleaningItemsManager = () => {
   };
 
   const handleDelete = async (item) => {
-    if (!window.confirm(`「${item.name}」を削除しますか？\n過去のチェック記録は残ります。`)) return;
+    if (!await confirmDialog(`「${item.name}」を削除しますか？\n過去のチェック記録は残ります。`)) return;
     try {
       await deleteCleaningItem(item.id, currentOrganization.id, userProfile?.name);
       toast.success('項目を削除しました');

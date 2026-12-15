@@ -3,6 +3,7 @@
 // 保存済みのマイテンプレート（Firestore）があればそれを表示し、
 // なければ既定のテンプレートを表示する。
 import React, { useState } from 'react';
+import { confirmDialog } from '../common/ConfirmDialog';
 
 const defaultTemplates = [
   {
@@ -126,8 +127,8 @@ const QuickTemplateBar = ({ onTemplateSelect, templates = [], onSaveCurrent, onD
             {hasSavedTemplates && onDelete && (
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm(`テンプレート「${template.name}」を削除しますか？`)) {
+                onClick={async () => {
+                  if (await confirmDialog(`テンプレート「${template.name}」を削除しますか？`)) {
                     onDelete(template.id);
                   }
                 }}

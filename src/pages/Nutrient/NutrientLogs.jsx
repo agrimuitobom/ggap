@@ -14,6 +14,7 @@ import { usesNutrientSolution } from '../../constants/cultivation';
 import { getPlantings, plantingLabel } from '../../services/plantingService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 // 葉菜類（サラダ菜等）の一般的な管理目安。運用に合わせて調整可能。
 const DEFAULT_RANGES = {
@@ -252,7 +253,7 @@ const NutrientLogs = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('この記録を削除しますか？')) return;
+    if (!await confirmDialog('この記録を削除しますか？')) return;
     try {
       await moveToTrash('nutrientLogs', id, currentOrganization.id, userProfile?.name);
       setLogs((prev) => prev.filter((l) => l.id !== id));

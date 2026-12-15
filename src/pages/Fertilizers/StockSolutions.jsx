@@ -25,6 +25,7 @@ import {
 } from '../../services/stockSolutionService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const todayKey = () => {
   const d = new Date();
@@ -157,7 +158,7 @@ const StockSolutions = () => {
   };
 
   const handleDelete = async (solution) => {
-    if (!window.confirm(`「${solution.name}」の調製記録をゴミ箱へ移動しますか？`)) return;
+    if (!await confirmDialog(`「${solution.name}」の調製記録をゴミ箱へ移動しますか？`)) return;
     try {
       await deleteStockSolution(solution.id, currentOrganization.id, userProfile?.name || '');
       toast.success('ゴミ箱へ移動しました');
@@ -235,7 +236,7 @@ const StockSolutions = () => {
         toast('振り分けの対象になる施肥記録が見つかりませんでした', { icon: 'ℹ️' });
         return;
       }
-      if (!window.confirm(
+      if (!await confirmDialog(
         `${targets.length}件の施肥記録を、調製日にもとづいて各母液へ振り分けます。\n` +
         `使用形態：${assignMode === 'そのまま' ? '母液をそのまま投入' : `${assignRatio}倍に希釈して施用`}\n` +
         'よろしいですか？'
@@ -277,7 +278,7 @@ const StockSolutions = () => {
       toast('母液に紐づいている施肥記録はありません', { icon: 'ℹ️' });
       return;
     }
-    if (!window.confirm(
+    if (!await confirmDialog(
       `${assigned.length}件の施肥記録の母液への紐づけを解除し、「肥料を直接施用」に戻します。\n` +
       '肥料名・数量・日付はそのまま残ります。よろしいですか？'
     )) {

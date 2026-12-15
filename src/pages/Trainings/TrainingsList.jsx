@@ -10,6 +10,7 @@ import { getTrainingItems } from '../../services/trainingItemService';
 import { firestoreLogger } from '../../utils/logger';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
+import { promptDialog } from '../../components/common/ConfirmDialog';
 
 const toDateString = (date) => {
   const d = new Date(date);
@@ -115,7 +116,7 @@ const TrainingsList = () => {
 
   // 欠席者へのフォロー（後日指導）を記録する
   const handleFollowUp = async (training) => {
-    const note = window.prompt(
+    const note = await promptDialog(
       `欠席者（${(training.absentNames || []).join('、')}）へのフォローを記録します。\n実施した内容を入力してください。`,
       '次回実習時に個別指導を実施'
     );

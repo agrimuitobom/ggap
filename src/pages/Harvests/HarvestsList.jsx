@@ -9,6 +9,7 @@ import { findUnsyncedHarvestWorkLogs, backfillHarvests } from '../../services/ha
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { firestoreLogger } from '../../utils/logger';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const toDateString = (date) => {
   const d = new Date(date);
@@ -76,7 +77,7 @@ const HarvestsList = () => {
   // 作業日誌の収穫を収穫記録に取り込む
   const handleBackfill = async () => {
     if (!currentOrganization || unsynced.length === 0) return;
-    if (!window.confirm(`作業日誌の収穫 ${unsynced.length}件を収穫記録に取り込みます。よろしいですか？`)) return;
+    if (!await confirmDialog(`作業日誌の収穫 ${unsynced.length}件を収穫記録に取り込みます。よろしいですか？`)) return;
     setSyncing(true);
     try {
       const fieldsSnap = await getDocs(query(
@@ -159,7 +160,7 @@ const HarvestsList = () => {
   }, [filteredHarvests]);
 
   const handleDelete = async (id) => {
-    if (window.confirm('この収穫記録を削除してもよろしいですか？')) {
+    if (await confirmDialog('この収穫記録を削除してもよろしいですか？')) {
       try {
         await moveToTrash('harvests', id, currentOrganization.id, userProfile?.name);
         setHarvests(harvests.filter(harvest => harvest.id !== id));

@@ -17,6 +17,7 @@ import {
 } from '../../services/ppeService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const PPEChecks = () => {
   const { currentOrganization, isMember } = useOrganization();
@@ -43,7 +44,7 @@ const PPEChecks = () => {
   }, [load]);
 
   const handleDelete = async (check) => {
-    if (!window.confirm(`${check.date} の記録をゴミ箱へ移動しますか？`)) return;
+    if (!await confirmDialog(`${check.date} の記録をゴミ箱へ移動しますか？`)) return;
     try {
       await deletePpeCheck(check.id, currentOrganization.id, userProfile?.name || '');
       toast.success('ゴミ箱へ移動しました');

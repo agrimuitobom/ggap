@@ -18,6 +18,7 @@ import {
 import VoiceInput from '../../components/common/VoiceInput';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const toDateString = (date) => {
   const d = new Date(date);
@@ -115,7 +116,7 @@ const BiodiversitySurveyForm = () => {
   const handleSave = async () => {
     if (!currentOrganization) return;
     if (observations.length === 0 &&
-      !window.confirm('観察した生きものが1件も記録されていません。このまま保存しますか？')) {
+      !await confirmDialog('観察した生きものが1件も記録されていません。このまま保存しますか？')) {
       return;
     }
     setSaving(true);

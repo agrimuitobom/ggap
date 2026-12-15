@@ -8,6 +8,7 @@ import { useOrganization } from '../../contexts/OrganizationContext';
 import { getPlantings, deletePlanting } from '../../services/plantingService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const STATUS_STYLE = {
   '栽培中': 'bg-green-100 text-green-800',
@@ -46,7 +47,7 @@ const PlantingsList = () => {
 
   const handleDelete = async (e, p) => {
     e.stopPropagation();
-    if (!window.confirm(`「${p.cropName} 第${p.cropCycle || '-'}作 ${p.treatment || ''}${p.replicate ? `-${p.replicate}` : ''}」を削除しますか？`)) return;
+    if (!await confirmDialog(`「${p.cropName} 第${p.cropCycle || '-'}作 ${p.treatment || ''}${p.replicate ? `-${p.replicate}` : ''}」を削除しますか？`)) return;
     try {
       await deletePlanting(p.id, currentOrganization.id, userProfile?.name);
       setPlantings((prev) => prev.filter((x) => x.id !== p.id));

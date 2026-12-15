@@ -13,6 +13,7 @@ import {
 import { firestoreLogger } from '../../utils/logger';
 import { collectPhotos, buildPhotoZip } from '../../services/photoBackupService';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const BackupPage = () => {
   const { currentOrganization, isAdmin, isMember } = useOrganization();
@@ -117,7 +118,7 @@ const BackupPage = () => {
       '実行してよろしいですか？'
     ].filter(Boolean).join('\n\n');
 
-    if (!window.confirm(confirmText)) return;
+    if (!await confirmDialog(confirmText)) return;
 
     setRestoring(true);
     setRestoreResult(null);

@@ -10,6 +10,7 @@ import { getWorkers } from '../../services/workerService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
 import CSVImporter from '../../components/Import/CSVImporter';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const WorkersList = () => {
   const navigate = useNavigate();
@@ -96,7 +97,7 @@ const WorkersList = () => {
   }, [fetchWorkers]);
 
   const handleDelete = async (workerId, workerName) => {
-    if (!window.confirm(`「${workerName}」を削除してもよろしいですか？\n\n※この操作は取り消せません。`)) {
+    if (!await confirmDialog(`「${workerName}」を削除してもよろしいですか？\n\n※この操作は取り消せません。`)) {
       return;
     }
 

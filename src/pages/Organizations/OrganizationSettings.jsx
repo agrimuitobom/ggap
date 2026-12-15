@@ -22,6 +22,7 @@ import {
 import toast from 'react-hot-toast';
 import { firestoreLogger } from '../../utils/logger';
 import SampleDataPanel from './SampleDataPanel';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const OrganizationSettings = () => {
   const { currentOrganization, userRole, fetchMembers, refreshOrganizations } = useOrganization();
@@ -171,7 +172,7 @@ const OrganizationSettings = () => {
   };
 
   const handleRemoveMember = async (userId, userName) => {
-    if (!window.confirm(`${userName} をこの組織から削除してもよろしいですか？`)) {
+    if (!await confirmDialog(`${userName} をこの組織から削除してもよろしいですか？`)) {
       return;
     }
 
@@ -208,7 +209,7 @@ const OrganizationSettings = () => {
   };
 
   const handleCancelInvitation = async (invitation) => {
-    if (!window.confirm(`${invitation.email} への招待を取り消しますか？`)) return;
+    if (!await confirmDialog(`${invitation.email} への招待を取り消しますか？`)) return;
     try {
       await cancelInvitation(invitation.id);
       toast.success('招待を取り消しました');

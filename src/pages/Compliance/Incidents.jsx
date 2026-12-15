@@ -11,6 +11,7 @@ import { useOrganization } from '../../contexts/OrganizationContext';
 import VoiceInput from '../../components/common/VoiceInput';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const KINDS = ['ヒヤリハット', '軽微な事故', '負傷を伴う事故'];
 const CATEGORIES = ['転倒・転落', '刃物・工具', '機械・車両', '農薬・薬品', '熱中症・体調', '電気', 'その他'];
@@ -96,7 +97,7 @@ const Incidents = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('この記録を削除しますか？')) return;
+    if (!await confirmDialog('この記録を削除しますか？')) return;
     try {
       await moveToTrash('incidents', id, currentOrganization.id, userProfile?.name);
       setIncidents((prev) => prev.filter((i) => i.id !== id));
