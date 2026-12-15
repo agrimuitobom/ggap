@@ -53,3 +53,24 @@ pbcopy < .env
 ワークフローは `production` という環境で動きます。
 「Settings」→「Environments」で `production` を開き、「Required reviewers」に自分を入れると、
 デプロイの前に毎回承認ボタンを押す運用にできます。何も設定しなければ自動で進みます。
+
+## iPhone の Google ログインを安定させる設定（任意・推奨）
+
+iPhone の Safari は、アプリのドメイン（`gaptracker-a5fa0.web.app`）と違うドメインの Cookie を遮断します。
+Google ログインの処理は初期設定では `gaptracker-a5fa0.firebaseapp.com` で動くため、
+特に「ホーム画面に追加」したアプリからのログインが失敗しやすくなります。
+次の 2 つを**この順番で**行うと、ログイン処理がアプリと同じドメインで動くようになります。
+
+1. Google Cloud コンソール →「API とサービス」→「認証情報」→
+   「OAuth 2.0 クライアント ID」の **Web client (auto created by Google Service)** を開き、
+   「承認済みのリダイレクト URI」に次を追加して保存します。
+   ```
+   https://gaptracker-a5fa0.web.app/__/auth/handler
+   ```
+2. GitHub の Secret `DOT_ENV` に次の 1 行を追加して保存し、Actions の「Deploy」を手動実行します。
+   ```
+   REACT_APP_AUTH_USE_HOSTING_DOMAIN=true
+   ```
+
+1 を行わずに 2 だけ設定すると Google ログインが `redirect_uri_mismatch` エラーになります。
+その場合は 2 の行を消して再デプロイすれば元に戻ります。

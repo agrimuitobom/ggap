@@ -1,5 +1,5 @@
 // src/pages/Auth/Login.jsx
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { authLogger } from '../../utils/logger';
@@ -11,6 +11,7 @@ import {
   PrimaryButton,
   Divider,
   GoogleButton,
+  InAppBrowserNotice,
   googleErrorMessage
 } from '../../components/Auth/AuthLayout';
 
@@ -45,11 +46,19 @@ const Login = () => {
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
-  const { currentUser, login, loginWithGoogle, resetPassword } = useAuth();
+  const { currentUser, login, loginWithGoogle, resetPassword, redirectError, clearRedirectError } = useAuth();
 
   // ログイン前に開こうとしていた画面があればそこへ戻る
   const from = location.state?.from;
   const destination = from ? `${from.pathname}${from.search || ''}` : '/';
+
+  // リダイレクト方式のGoogleログインから戻ってきて失敗していた場合に表示
+  useEffect(() => {
+    if (redirectError) {
+      setError(googleErrorMessage(redirectError));
+      clearRedirectError();
+    }
+  }, [redirectError, clearRedirectError]);
 
   if (currentUser) {
     return <Navigate to={destination} replace />;
@@ -65,7 +74,8 @@ const Login = () => {
     try {
       setError('');
       setLoading(true);
-      await loginWithGoogle();
+      const result = await loginWithGoogle();
+      if (!result) return; // Googleの画面へ移動中（戻ってきたら自動でログイン）
       navigate(destination, { replace: true });
     } catch (error) {
       authLogger.error('Googleログインエラー', { errorCode: error.code }, error);
@@ -191,6 +201,7 @@ const Login = () => {
 
       <Divider />
 
+      <InAppBrowserNotice />
       <GoogleButton onClick={handleGoogleLogin} disabled={loading}>
         Googleでログイン
       </GoogleButton>

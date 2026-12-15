@@ -1,5 +1,5 @@
 // src/pages/Auth/Register.jsx
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { authLogger } from '../../utils/logger';
@@ -10,6 +10,7 @@ import {
   PrimaryButton,
   Divider,
   GoogleButton,
+  InAppBrowserNotice,
   googleErrorMessage
 } from '../../components/Auth/AuthLayout';
 
@@ -38,7 +39,15 @@ const Register = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
-  const { currentUser, signup, loginWithGoogle } = useAuth();
+  const { currentUser, signup, loginWithGoogle, redirectError, clearRedirectError } = useAuth();
+
+  // リダイレクト方式のGoogleログインから戻ってきて失敗していた場合に表示
+  useEffect(() => {
+    if (redirectError) {
+      setError(googleErrorMessage(redirectError));
+      clearRedirectError();
+    }
+  }, [redirectError, clearRedirectError]);
 
   if (currentUser) {
     return <Navigate to="/" replace />;
@@ -48,7 +57,8 @@ const Register = () => {
     try {
       setError('');
       setLoading(true);
-      await loginWithGoogle();
+      const result = await loginWithGoogle();
+      if (!result) return; // Googleの画面へ移動中（戻ってきたら自動でログイン）
       navigate('/', { replace: true });
     } catch (error) {
       authLogger.error('Googleログインエラー', { errorCode: error.code }, error);
@@ -139,6 +149,7 @@ const Register = () => {
 
       <Divider />
 
+      <InAppBrowserNotice />
       <GoogleButton onClick={handleGoogleLogin} disabled={loading}>
         Googleで登録
       </GoogleButton>

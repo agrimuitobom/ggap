@@ -4,14 +4,17 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   onAuthStateChanged,
   sendPasswordResetEmail,
   updateProfile
 } from 'firebase/auth';
-import { auth, db, googleProvider } from '../services/firebase';
+import { auth, db, googleProvider, firebaseConfig } from '../services/firebase';
 import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
 import { authLogger } from '../utils/logger';
+import { isStandalonePwa } from '../utils/browserEnv';
 import LoadingScreen from '../components/common/LoadingScreen';
 
 const AuthContext = createContext();
@@ -24,6 +27,8 @@ export function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  // リダイレクト方式のGoogleログインから戻ってきたときのエラー（ログイン画面で表示）
+  const [redirectError, setRedirectError] = useState(null);
 
   async function signup(email, password, name) {
     try {
@@ -71,13 +76,38 @@ export function AuthProvider({ children }) {
     return signInWithEmailAndPassword(auth, email, password);
   }
 
+  // ポップアップが使えない環境では、ページ遷移（リダイレクト）方式に切り替える
+  const POPUP_UNAVAILABLE = [
+    'auth/popup-blocked',
+    'auth/operation-not-supported-in-this-environment',
+    'auth/web-storage-unsupported'
+  ];
+
+  /**
+   * Googleログイン。
+   * - 通常はポップアップ方式（ページが切り替わらず、パソコンでも快適）
+   * - ホーム画面に追加したアプリ（PWA）で、ログイン処理が同じドメインで動く設定のときは
+   *   最初からリダイレクト方式（iPhoneのPWAはポップアップから戻れないことがあるため）
+   * - ポップアップがブロックされた・使えない場合はリダイレクト方式でやり直す
+   * リダイレクト方式のときはページが移動するため null を返す（結果は戻ってきた後に反映）。
+   */
   async function loginWithGoogle() {
+    const sameOriginAuth = firebaseConfig.authDomain === window.location.hostname;
     try {
       authLogger.info('Googleログイン開始');
+      if (isStandalonePwa() && sameOriginAuth) {
+        await signInWithRedirect(auth, googleProvider);
+        return null;
+      }
       const result = await signInWithPopup(auth, googleProvider);
-      authLogger.info('Googleログイン成功', { uid: result.user.uid, email: result.user.email });
+      authLogger.info('Googleログイン成功', { uid: result.user.uid });
       return result;
     } catch (error) {
+      if (POPUP_UNAVAILABLE.includes(error.code)) {
+        authLogger.info('ポップアップが使えないためリダイレクト方式に切り替え', { code: error.code });
+        await signInWithRedirect(auth, googleProvider);
+        return null;
+      }
       authLogger.error('Googleログインエラー', {}, error);
       throw error;
     }
@@ -128,6 +158,13 @@ export function AuthProvider({ children }) {
   }
 
   useEffect(() => {
+    getRedirectResult(auth).catch((error) => {
+      authLogger.error('Googleログイン（リダイレクト）エラー', { code: error.code }, error);
+      setRedirectError(error);
+    });
+  }, []);
+
+  useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       authLogger.info('認証状態変更', { status: user ? 'ログイン' : 'ログアウト', email: user?.email });
       setCurrentUser(user);
@@ -151,6 +188,8 @@ export function AuthProvider({ children }) {
     signup,
     login,
     loginWithGoogle,
+    redirectError,
+    clearRedirectError: () => setRedirectError(null),
     logout,
     resetPassword
   };

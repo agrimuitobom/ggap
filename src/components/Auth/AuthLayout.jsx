@@ -2,6 +2,7 @@
 // ログイン・新規登録画面で共通の枠と入力部品
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { detectInAppBrowser, externalBrowserUrl } from '../../utils/browserEnv';
 
 const INPUT_CLASS =
   'block w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-base text-gray-900 placeholder-gray-400 focus:border-green-600 focus:outline-none focus:ring-2 focus:ring-green-600/30';
@@ -132,8 +133,69 @@ export const GoogleButton = ({ children, ...props }) => (
 
 /** Googleログイン失敗時のメッセージ（ログイン・新規登録で共通） */
 export const googleErrorMessage = (error) => {
-  if (error.code === 'auth/popup-closed-by-user') return 'ログインがキャンセルされました';
-  if (error.code === 'auth/popup-blocked') return 'ポップアップがブロックされました。ポップアップを許可してください';
-  if (error.code === 'auth/network-request-failed') return '通信できませんでした。電波状況を確認してください';
-  return 'Googleログインに失敗しました: ' + error.message;
+  switch (error.code) {
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+    case 'auth/user-cancelled':
+      return 'ログインがキャンセルされました';
+    case 'auth/popup-blocked':
+      return 'ポップアップがブロックされました。ポップアップを許可してください';
+    case 'auth/network-request-failed':
+      return '通信できませんでした。電波状況を確認してください';
+    case 'auth/unauthorized-domain':
+      return 'このアドレスではGoogleログインが許可されていません。管理者に連絡してください';
+    case 'auth/web-storage-unsupported':
+      return 'このブラウザの設定ではGoogleログインが使えません。プライベートブラウズをオフにするか、SafariやChromeで開いてください';
+    default:
+      return 'Googleログインに失敗しました: ' + error.message;
+  }
+};
+
+/**
+ * LINEなどのアプリ内ブラウザで開かれているときの案内。
+ * Googleはアプリ内ブラウザからのログインを拒否するため、Safari/Chromeで開き直してもらう。
+ */
+export const InAppBrowserNotice = () => {
+  const [browser] = useState(() => detectInAppBrowser());
+  const [copied, setCopied] = useState(false);
+  if (!browser) return null;
+
+  const href = window.location.href;
+  const copyUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(href);
+      setCopied(true);
+    } catch {
+      window.prompt('このアドレスをコピーして、SafariやChromeに貼り付けてください', href);
+    }
+  };
+
+  return (
+    <div role="note" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+      <p className="font-semibold">{browser}の中でページを開いています</p>
+      <p className="mt-1">
+        この画面ではGoogleログインが使えません（Googleの制限です）。
+        SafariやChromeで開き直してください。メールアドレスや閲覧用IDでのログインはこのまま使えます。
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {browser === 'LINE' ? (
+          <a
+            href={externalBrowserUrl(href)}
+            className="rounded-md bg-amber-600 px-3 py-2 font-semibold text-white hover:bg-amber-700"
+          >
+            ブラウザで開き直す
+          </a>
+        ) : (
+          <p className="w-full">画面のメニュー（「…」など）から「ブラウザで開く」を選んでください。</p>
+        )}
+        <button
+          type="button"
+          onClick={copyUrl}
+          className="rounded-md border border-amber-400 bg-white px-3 py-2 font-semibold text-amber-900 hover:bg-amber-100"
+        >
+          {copied ? 'コピーしました' : 'アドレスをコピー'}
+        </button>
+      </div>
+    </div>
+  );
 };
