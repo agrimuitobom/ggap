@@ -4,6 +4,7 @@ import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { OrganizationProvider } from './contexts/OrganizationContext';
 import { Toaster } from 'react-hot-toast';
+import ConfirmDialogHost from './components/common/ConfirmDialog';
 
 // レイアウト・認証画面・保護用コンポーネントは初回表示に必要なため即時読み込み
 import MainLayout from './components/Layout/MainLayout';
@@ -97,6 +98,7 @@ function App() {
         <AuthProvider>
           <OrganizationProvider>
             <InstallPrompt />
+            <ConfirmDialogHost />
             <Toaster position="top-center" toastOptions={{
           duration: 3000,
           style: {

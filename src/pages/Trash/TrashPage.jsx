@@ -13,6 +13,7 @@ import {
 } from '../../services/trashService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const TrashPage = () => {
   const { currentOrganization, isAdmin, isMember } = useOrganization();
@@ -40,7 +41,7 @@ const TrashPage = () => {
   useEffect(() => { load(); }, [load]);
 
   const handleRestore = async (entry) => {
-    if (!window.confirm(`「${entry.summary}」を元に戻しますか？`)) return;
+    if (!await confirmDialog(`「${entry.summary}」を元に戻しますか？`)) return;
     setWorking(true);
     try {
       await restoreFromTrash(entry);
@@ -55,7 +56,7 @@ const TrashPage = () => {
   };
 
   const handlePurge = async (entry) => {
-    if (!window.confirm(`「${entry.summary}」を完全に削除します。\nこの操作は取り消せません。よろしいですか？`)) return;
+    if (!await confirmDialog(`「${entry.summary}」を完全に削除します。\nこの操作は取り消せません。よろしいですか？`)) return;
     setWorking(true);
     try {
       await purgeFromTrash(entry.id);
@@ -71,7 +72,7 @@ const TrashPage = () => {
 
   const handleEmpty = async () => {
     if (entries.length === 0) return;
-    if (!window.confirm(`ゴミ箱の${entries.length}件をすべて完全に削除します。\nこの操作は取り消せません。よろしいですか？`)) return;
+    if (!await confirmDialog(`ゴミ箱の${entries.length}件をすべて完全に削除します。\nこの操作は取り消せません。よろしいですか？`)) return;
     setWorking(true);
     try {
       for (const e of entries) {

@@ -15,6 +15,7 @@ import {
 } from '../../services/biodiversityService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const BiodiversityList = () => {
   const navigate = useNavigate();
@@ -48,7 +49,7 @@ const BiodiversityList = () => {
 
   const handleDelete = async (e, s) => {
     e.stopPropagation();
-    if (!window.confirm(`${s.surveyDate?.toLocaleDateString('ja-JP')} の観察記録を削除しますか？`)) return;
+    if (!await confirmDialog(`${s.surveyDate?.toLocaleDateString('ja-JP')} の観察記録を削除しますか？`)) return;
     try {
       await deleteBiodiversitySurvey(s.id, currentOrganization.id, userProfile?.name);
       setSurveys((prev) => prev.filter((x) => x.id !== s.id));

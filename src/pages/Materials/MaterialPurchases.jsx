@@ -22,6 +22,7 @@ import {
 } from '../../services/materialPurchaseService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const todayKey = () => {
   const d = new Date();
@@ -163,7 +164,7 @@ const MaterialPurchases = ({ type }) => {
 
   const handleDelete = async (purchase) => {
     const name = purchase[cfg.nameField];
-    if (!window.confirm(`${name} の購入記録をゴミ箱へ移動しますか？`)) return;
+    if (!await confirmDialog(`${name} の購入記録をゴミ箱へ移動しますか？`)) return;
     try {
       await deletePurchase(type, purchase.id, currentOrganization.id, userProfile?.name || '');
       toast.success('ゴミ箱へ移動しました');
@@ -180,13 +181,16 @@ const MaterialPurchases = ({ type }) => {
     const duplicates = group.filter((m) => m.id !== keepId);
     if (!keep || duplicates.length === 0) return;
 
-    if (!window.confirm(
+    if (!await confirmDialog({
+      confirmLabel: '1つにまとめる',
+      danger: false,
+      text:
       `「${cfg.displayName(keep)}」の重複した登録${duplicates.length}件を1つにまとめます。\n\n` +
       '・重複していた登録の購入情報（ロット・購入日・期限）は、購入記録として残します\n' +
       '・使用記録は、残す方の登録に付け替えます\n' +
       '・重複していた登録はゴミ箱へ移します（元に戻せます）\n\n' +
       '実行前にバックアップを取ることをおすすめします。よろしいですか？'
-    )) {
+    })) {
       return;
     }
 

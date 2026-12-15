@@ -10,6 +10,7 @@ import { useOrganization } from '../../contexts/OrganizationContext';
 import { firestoreLogger } from '../../utils/logger';
 import { findOverdueWaterTests } from '../../utils/complianceChecks';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const SOURCE_TYPES = ['水道水', '井戸水', '雨水', '河川・用水路', 'ため池', 'その他'];
 const USAGES = ['養液・灌水', '収穫物の洗浄', '器具の洗浄', '手洗い'];
@@ -135,7 +136,7 @@ const WaterManagement = () => {
   };
 
   const handleDelete = async (collectionName, id) => {
-    if (!window.confirm('この記録を削除しますか？')) return;
+    if (!await confirmDialog('この記録を削除しますか？')) return;
     try {
       await deleteDoc(doc(db, collectionName, id));
       toast.success('削除しました');

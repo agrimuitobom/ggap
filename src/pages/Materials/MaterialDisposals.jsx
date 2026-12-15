@@ -10,6 +10,7 @@ import { useOrganization } from '../../contexts/OrganizationContext';
 import VoiceInput from '../../components/common/VoiceInput';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const MATERIAL_TYPES = ['農薬', '肥料', '種子・苗', '培地', '包装資材', 'その他'];
 const DISPOSAL_REASONS = ['有効期限切れ', '空容器', '残液', '破損・汚損', '使用中止', 'その他'];
@@ -133,7 +134,7 @@ const MaterialDisposals = () => {
   };
 
   const handleDelete = async (collectionName, id) => {
-    if (!window.confirm('この記録を削除しますか？')) return;
+    if (!await confirmDialog('この記録を削除しますか？')) return;
     try {
       await deleteDoc(doc(db, collectionName, id));
       toast.success('削除しました');

@@ -10,6 +10,7 @@ import { useOrganization } from '../../contexts/OrganizationContext';
 import { firestoreLogger } from '../../utils/logger';
 import { getEquipmentStatus } from '../../utils/complianceChecks';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const EQUIPMENT_TYPES = ['EC計', 'pH計', 'はかり・計量器', '噴霧器・散布機', '温湿度計', 'その他'];
 const CHECK_TYPES = ['校正', '点検', '修理', '交換'];
@@ -124,7 +125,7 @@ const Equipment = () => {
   };
 
   const handleDelete = async (collectionName, id) => {
-    if (!window.confirm('この記録を削除しますか？')) return;
+    if (!await confirmDialog('この記録を削除しますか？')) return;
     try {
       await deleteDoc(doc(db, collectionName, id));
       await load();

@@ -7,6 +7,7 @@ import { useOrganization } from '../../contexts/OrganizationContext';
 import { moveToTrash } from '../../services/trashService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const ShipmentDetail = () => {
   const { id } = useParams();
@@ -42,7 +43,7 @@ const ShipmentDetail = () => {
   }, [id, navigate]);
 
   const handleDelete = async () => {
-    if (window.confirm('この出荷記録を削除してもよろしいですか？')) {
+    if (await confirmDialog('この出荷記録を削除してもよろしいですか？')) {
       try {
         await moveToTrash('shipments', id, currentOrganization.id, userProfile?.name);
         toast.success('出荷記録を削除しました');

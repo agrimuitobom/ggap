@@ -12,6 +12,7 @@ import { periodWhere } from '../../utils/periodQuery';
 import PeriodSelect from '../../components/common/PeriodSelect';
 import toast from 'react-hot-toast';
 import { findRecordsWithWrongApplier, repairAppliers } from '../../services/applierRepairService';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const FertilizerUsesList = () => {
   const navigate = useNavigate();
@@ -49,7 +50,7 @@ const FertilizerUsesList = () => {
   };
 
   const handleRepairAppliers = async () => {
-    if (!window.confirm(
+    if (!await confirmDialog(
       `${wrongApplierCount}件の記録の作業者を、作業日誌の担当者に置き換えます。よろしいですか？`
     )) {
       return;

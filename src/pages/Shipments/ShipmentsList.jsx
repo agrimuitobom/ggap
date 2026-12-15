@@ -11,6 +11,7 @@ import { firestoreLogger } from '../../utils/logger';
 import { usePeriod } from '../../hooks/usePeriod';
 import { periodWhere } from '../../utils/periodQuery';
 import PeriodSelect from '../../components/common/PeriodSelect';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const ShipmentsList = () => {
   const navigate = useNavigate();
@@ -52,7 +53,7 @@ const ShipmentsList = () => {
   }, [currentOrganization, period]);
 
   const handleDelete = async (id) => {
-    if (window.confirm('この出荷記録を削除してもよろしいですか？')) {
+    if (await confirmDialog('この出荷記録を削除してもよろしいですか？')) {
       try {
         await moveToTrash('shipments', id, currentOrganization.id, userProfile?.name);
         setShipments(shipments.filter(shipment => shipment.id !== id));

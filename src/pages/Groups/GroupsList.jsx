@@ -8,6 +8,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useOrganization } from '../../contexts/OrganizationContext';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const GroupsList = () => {
   const { currentUser, userProfile } = useAuth();
@@ -50,7 +51,7 @@ const GroupsList = () => {
   }, [fetchGroups]);
 
   const handleDelete = async (groupId, groupName) => {
-    if (!window.confirm(`「${groupName}」を削除してもよろしいですか？\n\n※グループに所属するメンバーは削除されません。`)) {
+    if (!await confirmDialog(`「${groupName}」を削除してもよろしいですか？\n\n※グループに所属するメンバーは削除されません。`)) {
       return;
     }
 

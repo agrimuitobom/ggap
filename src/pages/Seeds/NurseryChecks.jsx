@@ -21,6 +21,7 @@ import {
 } from '../../services/nurseryCheckService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const todayKey = () => {
   const d = new Date();
@@ -133,7 +134,7 @@ const NurseryChecks = () => {
   };
 
   const handleDelete = async (check) => {
-    if (!window.confirm(`${check.date} の観察記録をゴミ箱へ移動しますか？`)) return;
+    if (!await confirmDialog(`${check.date} の観察記録をゴミ箱へ移動しますか？`)) return;
     try {
       await deleteNurseryCheck(check.id, currentOrganization.id, userProfile?.name || '');
       toast.success('ゴミ箱へ移動しました');

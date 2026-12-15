@@ -7,6 +7,7 @@ import { useOrganization } from '../../contexts/OrganizationContext';
 import { moveToTrash } from '../../services/trashService';
 import toast from 'react-hot-toast';
 import { firestoreLogger } from '../../utils/logger';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const HarvestDetail = () => {
   const { id } = useParams();
@@ -42,7 +43,7 @@ const HarvestDetail = () => {
   }, [id, navigate]);
 
   const handleDelete = async () => {
-    if (window.confirm('この収穫記録を削除してもよろしいですか？')) {
+    if (await confirmDialog('この収穫記録を削除してもよろしいですか？')) {
       try {
         await moveToTrash('harvests', id, currentOrganization.id, userProfile?.name);
         toast.success('収穫記録を削除しました');

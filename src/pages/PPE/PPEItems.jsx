@@ -26,6 +26,7 @@ import {
 import { getWorkers } from '../../services/workerService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../../components/common/ConfirmDialog';
 
 const todayKey = () => {
   const d = new Date();
@@ -140,7 +141,7 @@ const PPEItems = () => {
   };
 
   const handleDeleteItem = async (item) => {
-    if (!window.confirm(`「${item.name}」をゴミ箱へ移動しますか？`)) return;
+    if (!await confirmDialog(`「${item.name}」をゴミ箱へ移動しますか？`)) return;
     try {
       await deletePpeItem(item.id, currentOrganization.id, userProfile?.name || '');
       toast.success('ゴミ箱へ移動しました');
@@ -152,7 +153,7 @@ const PPEItems = () => {
   };
 
   const handleSeed = async () => {
-    if (!window.confirm('標準の保護具10品目を登録します。よろしいですか？')) return;
+    if (!await confirmDialog('標準の保護具10品目を登録します。よろしいですか？')) return;
     try {
       setSeeding(true);
       await seedDefaultPpeItems(currentOrganization.id);
@@ -192,7 +193,7 @@ const PPEItems = () => {
   };
 
   const handleDeleteTx = async (tx) => {
-    if (!window.confirm('この記録をゴミ箱へ移動しますか？')) return;
+    if (!await confirmDialog('この記録をゴミ箱へ移動しますか？')) return;
     try {
       await deletePpeTransaction(tx.id, currentOrganization.id, userProfile?.name || '');
       toast.success('ゴミ箱へ移動しました');
