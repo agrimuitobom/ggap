@@ -8,6 +8,7 @@ import QuickActionFAB from '../QuickActions/QuickActionFAB';
 import MobileBottomNav from './MobileBottomNav';
 import LoadingScreen from '../common/LoadingScreen';
 import useOnlineStatus from '../../hooks/useOnlineStatus';
+import useStackedTables from '../../hooks/useStackedTables';
 import { authLogger } from '../../utils/logger';
 import { NAV_SECTIONS, HOME_ITEM, ICON_PATHS, findActiveNav } from './navigation';
 
@@ -34,6 +35,8 @@ const MainLayout = () => {
   const { pathname } = useLocation();
   const online = useOnlineStatus();
   const mainRef = useRef(null);
+  // スマホでは列の多い表をカード形式で表示する
+  useStackedTables(mainRef);
 
   const active = findActiveNav(pathname);
   const activeSectionId = active?.section?.id;

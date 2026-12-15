@@ -316,7 +316,7 @@ const CSVImporter = ({
                     プレビュー ({previewData.length}件)
                   </h3>
                   <div className="overflow-x-auto border rounded-lg max-h-64">
-                    <table className="min-w-full text-sm">
+                    <table data-no-stack className="min-w-full text-sm">
                       <thead className="bg-gray-100 sticky top-0">
                         <tr>
                           {templateColumns.slice(0, 5).map(col => (

@@ -537,3 +537,101 @@ code {
     height: 100dvh;
   }
 }
+
+/* ===== 表のカード表示（スマホ幅のみ） =====
+   src/hooks/useStackedTables.js が列の多い表に rt-stack と列名（data-label）を付ける。
+   1行を1枚のカードにし、各値の左に列名を表示する。 */
+@media (max-width: 767px) {
+  table.rt-stack,
+  table.rt-stack tbody,
+  table.rt-stack tfoot {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+  }
+  table.rt-stack thead {
+    display: none;
+  }
+  table.rt-stack tr {
+    display: block;
+    margin: 0 0 0.75rem;
+    padding: 0.5rem 0.875rem;
+    background: #fff;
+    border: 1px solid #e5e7eb !important;
+    border-radius: 0.75rem;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  }
+  table.rt-stack td {
+    display: block;
+    width: auto !important;
+    max-width: none !important;
+    padding: 0.375rem 0 !important;
+    border: 0 !important;
+    text-align: right !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    font-size: 0.875rem;
+  }
+  /* 常に非表示のセルは隠したまま。幅の都合でスマホだけ隠していた列（md:table-cell など）はカードでは表示する */
+  table.rt-stack td.hidden {
+    display: none;
+  }
+  table.rt-stack td.hidden[class*='table-cell'] {
+    display: block;
+  }
+  table.rt-stack td::before {
+    content: attr(data-label);
+    float: left;
+    max-width: 45%;
+    margin-right: 0.75rem;
+    padding-top: 0.1rem;
+    color: #6b7280;
+    font-size: 0.75rem;
+    font-weight: 500;
+    text-align: left;
+    white-space: normal;
+  }
+  table.rt-stack td::after {
+    content: '';
+    display: table;
+    clear: both;
+  }
+  table.rt-stack td[data-label='']::before {
+    display: none;
+  }
+  /* カードの後ろの白い枠を消す（対応ブラウザのみ） */
+  *:has(> table.rt-stack) {
+    overflow: visible !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    border-color: transparent !important;
+  }
+  /* 1列目は見出しとして大きく表示 */
+  table.rt-stack td.rt-title {
+    text-align: left !important;
+    font-size: 1rem;
+    font-weight: 600;
+    color: #111827;
+    padding-bottom: 0.5rem !important;
+    margin-bottom: 0.25rem;
+    border-bottom: 1px solid #f3f4f6 !important;
+  }
+  table.rt-stack td.rt-title::before {
+    display: none;
+  }
+  /* 操作ボタンはカードの下に右寄せ */
+  table.rt-stack td.rt-actions {
+    margin-top: 0.25rem;
+    padding-top: 0.5rem !important;
+    border-top: 1px solid #f3f4f6 !important;
+  }
+  table.rt-stack td.rt-actions > * {
+    justify-content: flex-end;
+  }
+  /* 「データがありません」など行全体にまたがるセル */
+  table.rt-stack td.rt-full {
+    text-align: center !important;
+  }
+}

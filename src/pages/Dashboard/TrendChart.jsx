@@ -44,7 +44,7 @@ const TrendChart = ({ trend, className = '' }) => {
     }
     if (showTable) {
       return (
-        <table className="w-full text-sm">
+        <table data-no-stack className="w-full text-sm">
           <thead>
             <tr className="text-left text-gray-600 border-b border-gray-200">
               <th className="py-2 font-medium">月</th>
