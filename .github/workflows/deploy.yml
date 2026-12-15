@@ -1,0 +1,84 @@
+name: Deploy
+
+# main の CI（テスト・ビルド）が成功したら、本番へ自動でデプロイする。
+# 手動で再デプロイしたいときは、GitHub の Actions 画面から「Run workflow」を押す。
+#
+# 必要な GitHub シークレット（設定方法は DEPLOY.md）:
+#   FIREBASE_SERVICE_ACCOUNT  … デプロイ用サービスアカウントのキー（JSON の中身）
+#   DOT_ENV                   … 手元の .env の中身（Firebase の設定値など）
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+# デプロイが重ならないよう1つずつ実行する。途中で止めると
+# ルールだけ更新されて画面は古いまま、といった状態になるため取り消しはしない。
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    # CI が成功した main への push のときだけ（PR の CI や失敗時は動かさない）
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # CI が確認したのと同じコミットをデプロイする
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: .env を用意
+        env:
+          DOT_ENV: ${{ secrets.DOT_ENV }}
+        run: |
+          if [ -z "$DOT_ENV" ]; then
+            echo "::error::シークレット DOT_ENV が未設定です。DEPLOY.md の手順で登録してください"
+            exit 1
+          fi
+          printf '%s\n' "$DOT_ENV" > .env
+          if ! grep -q '^REACT_APP_FIREBASE_API_KEY=.' .env; then
+            echo "::error::DOT_ENV に REACT_APP_FIREBASE_API_KEY がありません"
+            exit 1
+          fi
+
+      - name: ビルド
+        run: npm run build
+        env:
+          # lint は CI で確認済み。ここでは警告で止めない
+          CI: false
+
+      - name: サービスアカウントのキーを用意
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error::シークレット FIREBASE_SERVICE_ACCOUNT が未設定です。DEPLOY.md の手順で登録してください"
+            exit 1
+          fi
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-key.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-key.json" >> "$GITHUB_ENV"
+
+      - name: Firebase へデプロイ
+        run: npx --yes firebase-tools@14 deploy --only hosting,firestore:rules,storage --non-interactive
+
+      - name: キーを削除
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-key.json" .env
