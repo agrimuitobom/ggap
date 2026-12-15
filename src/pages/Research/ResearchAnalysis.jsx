@@ -172,7 +172,7 @@ const ResearchAnalysis = () => {
             <p className="text-sm text-gray-500 mb-6">該当する作付がありません。</p>
           ) : (
             <div className="bg-white shadow rounded-lg overflow-x-auto mb-6">
-              <table className="min-w-full text-sm">
+              <table data-no-stack className="min-w-full text-sm">
                 <thead className="bg-gray-100">
                   <tr>
                     <th className="py-2 px-3 text-left whitespace-nowrap">処理区</th>
@@ -211,7 +211,7 @@ const ResearchAnalysis = () => {
             <>
               <h2 className="font-bold text-gray-700 mb-2">理由別の廃棄率（%・総株数に対する割合）</h2>
               <div className="bg-white shadow rounded-lg overflow-x-auto mb-6">
-                <table className="min-w-full text-sm">
+                <table data-no-stack className="min-w-full text-sm">
                   <thead className="bg-gray-100">
                     <tr>
                       <th className="py-2 px-3 text-left whitespace-nowrap">処理区</th>
@@ -249,7 +249,7 @@ const ResearchAnalysis = () => {
           {/* 作付ごとの内訳 */}
           <h2 className="font-bold text-gray-700 mb-2">作付ごとの内訳</h2>
           <div className="bg-white shadow rounded-lg overflow-x-auto">
-            <table className="min-w-full text-sm">
+            <table data-no-stack className="min-w-full text-sm">
               <thead className="bg-gray-100">
                 <tr>
                   <th className="py-2 px-3 text-left whitespace-nowrap">作付</th>

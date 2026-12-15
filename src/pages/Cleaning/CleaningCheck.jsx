@@ -419,7 +419,7 @@ const CleaningCheck = () => {
                   内容に応じた幅になってしまうため、colgroup で各列の幅を
                   指定し、表の総幅も明示する。これで1桁の日と2桁の日で
                   列幅が変わらなくなる。 */}
-              <table
+              <table data-no-stack
                 className="border-collapse text-sm table-fixed"
                 style={{ width: LABEL_COL_WIDTH + monthDays.length * DAY_COL_WIDTH }}
               >
