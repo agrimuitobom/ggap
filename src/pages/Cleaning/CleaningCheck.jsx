@@ -10,15 +10,17 @@ import { useOrganization } from '../../contexts/OrganizationContext';
 import {
   getCleaningItems,
   seedDefaultCleaningItems,
-  getDayCheck,
+  getDayRecord,
   setDayCheck,
-  getMonthChecks,
+  setItemNote,
+  getMonthRecords,
   isItemApplicable,
   toDateKey,
   WEEKDAY_LABELS
 } from '../../services/cleaningService';
 import { firestoreLogger } from '../../utils/logger';
 import toast from 'react-hot-toast';
+import { promptDialog } from '../../components/common/ConfirmDialog';
 import {
   startOfMonth,
   endOfMonth,
@@ -45,12 +47,15 @@ const CleaningCheck = () => {
   // 日次ビュー
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [checkedItems, setCheckedItems] = useState([]);
+  // 問題があった項目のメモ { itemId: { text, byName } }
+  const [itemNotes, setItemNotes] = useState({});
   const [dayLoading, setDayLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // 月間ビュー
   const [currentMonth, setCurrentMonth] = useState(startOfMonth(new Date()));
   const [monthChecks, setMonthChecks] = useState({});
+  const [monthNotes, setMonthNotes] = useState({});
   const [monthLoading, setMonthLoading] = useState(false);
 
   const checkedByName = userProfile?.name || '';
@@ -79,8 +84,9 @@ const CleaningCheck = () => {
       if (!currentOrganization) return;
       try {
         setDayLoading(true);
-        const checked = await getDayCheck(currentOrganization.id, toDateKey(selectedDate));
-        setCheckedItems(checked);
+        const record = await getDayRecord(currentOrganization.id, toDateKey(selectedDate));
+        setCheckedItems(record.checkedItems);
+        setItemNotes(record.itemNotes);
       } catch (err) {
         firestoreLogger.error('日次チェックの取得エラー', { organizationId: currentOrganization?.id }, err);
       } finally {
@@ -97,8 +103,9 @@ const CleaningCheck = () => {
       setMonthLoading(true);
       const start = toDateKey(startOfMonth(currentMonth));
       const end = toDateKey(endOfMonth(currentMonth));
-      const map = await getMonthChecks(currentOrganization.id, start, end);
-      setMonthChecks(map);
+      const { checks, notes } = await getMonthRecords(currentOrganization.id, start, end);
+      setMonthChecks(checks);
+      setMonthNotes(notes);
     } catch (err) {
       firestoreLogger.error('月間チェックの取得エラー', { organizationId: currentOrganization?.id }, err);
       toast.error('月間データの取得中にエラーが発生しました');
@@ -147,6 +154,39 @@ const CleaningCheck = () => {
       ? checkedItems.filter((id) => id !== itemId)
       : [...checkedItems, itemId];
     persistDay(next);
+  };
+
+  /** 項目に「問題・対応」のメモを書く（空欄で保存すると削除） */
+  const editNote = async (item, dateKey, currentText = '') => {
+    if (!isMember) return;
+    const text = await promptDialog({
+      title: `「${item.name}」の問題・対応を記録`,
+      message: '気づいた問題と、行った対応を入力してください（例：排水口に詰まりあり→清掃して解消）。\n空欄にして保存するとメモを削除します。',
+      confirmLabel: '保存する'
+    }, currentText);
+    if (text == null || text.trim() === currentText.trim()) return;
+    const trimmed = text.trim();
+    const apply = (prev) => {
+      const next = { ...prev };
+      if (trimmed) next[item.id] = { text: trimmed, byName: checkedByName };
+      else delete next[item.id];
+      return next;
+    };
+    if (dateKey === toDateKey(selectedDate)) setItemNotes(apply);
+    setMonthNotes((prev) => {
+      const dayNotes = apply(prev[dateKey] || {});
+      const next = { ...prev };
+      if (Object.keys(dayNotes).length > 0) next[dateKey] = dayNotes;
+      else delete next[dateKey];
+      return next;
+    });
+    try {
+      await setItemNote(currentOrganization.id, dateKey, item.id, trimmed, checkedByName);
+      toast.success(trimmed ? 'メモを保存しました' : 'メモを削除しました');
+    } catch (err) {
+      firestoreLogger.error('清掃メモの保存エラー', { organizationId: currentOrganization?.id, dateKey }, err);
+      toast.error('メモの保存中にエラーが発生しました');
+    }
   };
 
   const handleCheckAll = () => {
@@ -356,29 +396,53 @@ const CleaningCheck = () => {
             <div className="bg-white rounded-lg shadow divide-y">
               {applicableItems.map((item) => {
                 const checked = checkedItems.includes(item.id);
+                const note = itemNotes[item.id];
                 return (
-                  <button
-                    key={item.id}
-                    onClick={() => isMember && toggleItem(item.id)}
-                    disabled={!isMember || saving}
-                    className="w-full flex items-center p-4 text-left hover:bg-gray-50 disabled:opacity-60"
-                  >
-                    <span
-                      className={`shrink-0 w-8 h-8 rounded-md border-2 flex items-center justify-center mr-3 ${
-                        checked ? 'bg-green-600 border-green-600 text-white' : 'border-gray-300'
-                      }`}
-                    >
-                      {checked && '✓'}
-                    </span>
-                    <span className="flex-1">
-                      <span className={`font-medium ${checked ? 'text-gray-900' : 'text-gray-700'}`}>
-                        {item.name}
-                      </span>
-                      {item.frequencyLabel && (
-                        <span className="block text-xs text-gray-500">{item.frequencyLabel}</span>
+                  <div key={item.id}>
+                    <div className="flex items-stretch">
+                      <button
+                        onClick={() => isMember && toggleItem(item.id)}
+                        disabled={!isMember || saving}
+                        className="flex-1 min-w-0 flex items-center p-4 text-left hover:bg-gray-50 disabled:opacity-60"
+                      >
+                        <span
+                          className={`shrink-0 w-8 h-8 rounded-md border-2 flex items-center justify-center mr-3 ${
+                            checked ? 'bg-green-600 border-green-600 text-white' : 'border-gray-300'
+                          }`}
+                        >
+                          {checked && '✓'}
+                        </span>
+                        <span className="flex-1">
+                          <span className={`font-medium ${checked ? 'text-gray-900' : 'text-gray-700'}`}>
+                            {item.name}
+                          </span>
+                          {item.frequencyLabel && (
+                            <span className="block text-xs text-gray-500">{item.frequencyLabel}</span>
+                          )}
+                        </span>
+                      </button>
+                      {isMember && (
+                        <button
+                          type="button"
+                          onClick={() => editNote(item, toDateKey(selectedDate), note?.text || '')}
+                          className={`shrink-0 px-3 my-2 mr-2 rounded-md text-xs font-medium border ${
+                            note
+                              ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                              : 'border-gray-200 text-gray-500 hover:bg-gray-50'
+                          }`}
+                          aria-label={`${item.name}の問題・対応を${note ? '編集' : '記録'}`}
+                        >
+                          {note ? 'メモ編集' : '問題を記録'}
+                        </button>
                       )}
-                    </span>
-                  </button>
+                    </div>
+                    {note && (
+                      <div className="mx-4 mb-3 -mt-1 rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900 whitespace-pre-line break-words">
+                        <span className="font-semibold">⚠ </span>{note.text}
+                        {note.byName && <span className="block text-xs text-amber-700 mt-1">記録：{note.byName}</span>}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -473,13 +537,15 @@ const CleaningCheck = () => {
                       {monthDays.map((day) => {
                         const dateKey = toDateKey(day);
                         const checked = (monthChecks[dateKey] || []).includes(item.id);
+                        const note = monthNotes[dateKey]?.[item.id];
                         const applicable = isItemApplicable(item, day);
                         const future = isAfter(day, today);
                         return (
                           <td
                             key={day.toISOString()}
                             onClick={() => toggleMonthCell(item, day)}
-                            className={`border text-center h-9 w-10 ${
+                            title={note ? `問題・対応：${note.text}` : undefined}
+                            className={`relative border text-center h-9 w-10 ${
                               !applicable ? 'bg-gray-100' : ''
                             } ${isMember && !future ? 'cursor-pointer hover:bg-green-50' : ''}`}
                           >
@@ -487,6 +553,12 @@ const CleaningCheck = () => {
                               <span className="text-green-600 text-lg font-bold">○</span>
                             ) : (
                               ''
+                            )}
+                            {note && (
+                              <span
+                                className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-amber-500"
+                                aria-label="問題・対応メモあり"
+                              />
                             )}
                           </td>
                         );
@@ -497,7 +569,42 @@ const CleaningCheck = () => {
               </table>
             </div>
           )}
+          {!monthLoading && Object.keys(monthNotes).length > 0 && (
+            <div className="bg-white shadow rounded-lg p-4 mt-4">
+              <h3 className="font-bold text-gray-900 mb-2">今月の問題・対応メモ</h3>
+              <ul className="divide-y">
+                {Object.keys(monthNotes).sort().flatMap((dateKey) =>
+                  Object.entries(monthNotes[dateKey]).map(([itemId, note]) => {
+                    const item = items.find((i) => i.id === itemId);
+                    const day = new Date(`${dateKey}T00:00:00`);
+                    return (
+                      <li key={`${dateKey}-${itemId}`} className="py-2 flex items-start gap-3">
+                        <span className="shrink-0 w-16 text-sm text-gray-500">
+                          {format(day, 'M/d')}（{WEEKDAY_LABELS[day.getDay()]}）
+                        </span>
+                        <span className="flex-1 min-w-0 text-sm">
+                          <span className="font-medium text-gray-900">{item?.name || '（削除された項目）'}</span>
+                          <span className="block text-amber-900 whitespace-pre-line break-words">{note.text}</span>
+                          {note.byName && <span className="block text-xs text-gray-500">記録：{note.byName}</span>}
+                        </span>
+                        {isMember && item && (
+                          <button
+                            type="button"
+                            onClick={() => editNote(item, dateKey, note.text)}
+                            className="shrink-0 text-xs text-green-700 hover:text-green-900 font-medium"
+                          >
+                            編集
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })
+                )}
+              </ul>
+            </div>
+          )}
           <p className="text-xs text-gray-500 mt-3">
+            <span className="inline-block h-2 w-2 rounded-full bg-amber-500 align-middle mr-1" />= 問題・対応メモあり（日次チェックで記録できます）。
             ○ = 実施済み。グレーのマスはその曜日に対象外の項目です。各マスをタップして個別に修正できます。
             日付の下の「✓全」ボタンを押すと、その日の対象項目をまとめてチェック（もう一度押すと解除）できます。
           </p>

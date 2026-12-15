@@ -2,6 +2,7 @@
 // 清掃チェック機能のデータアクセス。
 // - cleaningItems: 清掃項目マスタ（項目名・頻度・実施曜日）
 // - cleaningChecks: 日付ごとのチェック記録（チェック済み項目IDの配列）
+//   問題があった項目には itemNotes[項目ID] = { text, byName, updatedAt } でメモを残せる
 //
 // 「その日付にチェックを入れたら全てにチェックが入る」を実現するため、
 // 日付ドキュメントに checkedItems 配列を持たせ、一括設定・個別トグルの
@@ -15,7 +16,8 @@ import {
   addDoc,
   updateDoc,
   doc,
-  serverTimestamp
+  serverTimestamp,
+  deleteField
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { moveToTrash } from './trashService';
@@ -90,41 +92,72 @@ export const deleteCleaningItem = async (itemId, organizationId, deletedByName) 
  * organizationId を確認できず permission-denied になる。そのためクエリで取得する
  * （等価条件のみなので複合インデックスは不要）。 */
 export const getDayCheck = async (organizationId, dateKey) => {
+  const record = await getDayRecord(organizationId, dateKey);
+  return record.checkedItems;
+};
+
+/** 指定日のチェック記録とメモを取得 → { checkedItems: [...], itemNotes: { itemId: {text, byName} } } */
+export const getDayRecord = async (organizationId, dateKey) => {
   const snapshot = await getDocs(query(
     collection(db, 'cleaningChecks'),
     where('organizationId', '==', organizationId),
     where('date', '==', dateKey)
   ));
-  return snapshot.empty ? [] : snapshot.docs[0].data().checkedItems || [];
+  const data = snapshot.empty ? {} : snapshot.docs[0].data();
+  return { checkedItems: data.checkedItems || [], itemNotes: data.itemNotes || {} };
 };
 
-/** 指定日のチェック済み項目を保存（配列をそのまま設定） */
+const dayRef = (organizationId, dateKey) => doc(db, 'cleaningChecks', `${organizationId}_${dateKey}`);
+
+/** 指定日のチェック済み項目を保存（配列をそのまま設定）。メモ（itemNotes）は残す */
 export const setDayCheck = async (organizationId, dateKey, checkedItems, checkedByName = '') => {
-  const ref = doc(db, 'cleaningChecks', `${organizationId}_${dateKey}`);
-  await setDoc(ref, {
+  await setDoc(dayRef(organizationId, dateKey), {
     organizationId,
     date: dateKey,
     checkedItems,
     lastCheckedByName: checkedByName,
     updatedAt: serverTimestamp()
-  });
+  }, { merge: true });
 };
 
-/** 月間のチェック記録を取得 → { dateKey: [itemId, ...] }
+/** 項目ごとの問題・対応メモを保存。空文字なら削除 */
+export const setItemNote = async (organizationId, dateKey, itemId, text, byName = '') => {
+  const trimmed = (text || '').trim();
+  await setDoc(dayRef(organizationId, dateKey), {
+    organizationId,
+    date: dateKey,
+    itemNotes: {
+      [itemId]: trimmed
+        ? { text: trimmed, byName, updatedAt: serverTimestamp() }
+        : deleteField()
+    },
+    updatedAt: serverTimestamp()
+  }, { merge: true });
+};
+
+/** 月間のチェック記録とメモを取得 → { checks: { dateKey: [itemId...] }, notes: { dateKey: { itemId: {...} } } }
  * 清掃チェックは1日1件と少量のため、組織IDのみで取得して
  * 日付範囲はクライアント側で絞り込む（複合インデックス不要）。 */
-export const getMonthChecks = async (organizationId, startKey, endKey) => {
+export const getMonthRecords = async (organizationId, startKey, endKey) => {
   const checksQuery = query(
     collection(db, 'cleaningChecks'),
     where('organizationId', '==', organizationId)
   );
   const snapshot = await getDocs(checksQuery);
-  const map = {};
+  const checks = {};
+  const notes = {};
   snapshot.forEach((d) => {
     const data = d.data();
     if (data.date && data.date >= startKey && data.date <= endKey) {
-      map[data.date] = data.checkedItems || [];
+      checks[data.date] = data.checkedItems || [];
+      if (data.itemNotes && Object.keys(data.itemNotes).length > 0) notes[data.date] = data.itemNotes;
     }
   });
-  return map;
+  return { checks, notes };
+};
+
+/** 月間のチェック記録を取得 → { dateKey: [itemId, ...] } */
+export const getMonthChecks = async (organizationId, startKey, endKey) => {
+  const { checks } = await getMonthRecords(organizationId, startKey, endKey);
+  return checks;
 };
